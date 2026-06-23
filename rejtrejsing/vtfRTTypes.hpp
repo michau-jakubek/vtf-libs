@@ -7,6 +7,8 @@
 #include "vtfRTShaderCollection.hpp"
 #include "vtfRTPipeline.hpp"
 
+#include <memory>
+
 namespace vtf
 {
 
@@ -27,9 +29,28 @@ struct ZAccelerationStructureGeometry : VkAccelerationStructureGeometryKHR
 	uint32_t primitiveCount() const {
 		return m_primitiveCount;
 	}
+
+	// Chains a VkAccelerationStructureTrianglesOpacityMicromapEXT into this geometry's
+	// triangles.pNext. The attachment is heap-allocated and shared so copies of this
+	// geometry (e.g. the ones stored inside a BLAS) keep pointing at a stable address;
+	// keepAlive owns the originating micromap so its handle/buffers outlive the build.
+	void attachOpacityMicromap(std::shared_ptr<void> keepAlive,
+							   add_cref<VkMicromapUsageEXT> usage,
+							   VkMicromapEXT micromap,
+							   VkDeviceAddress indexBufferDeviceAddress,
+							   VkDeviceSize indexStride,
+							   VkIndexType indexType = VK_INDEX_TYPE_UINT32,
+							   uint32_t baseTriangle = 0u);
 private:
+	struct OpacityMicromapAttachment
+	{
+		VkMicromapUsageEXT									usage;
+		VkAccelerationStructureTrianglesOpacityMicromapEXT	attach;
+	};
 	std::vector<ZBuffer>	m_buffers;
 	uint32_t				m_primitiveCount;
+	std::shared_ptr<OpacityMicromapAttachment>	m_micromap;
+	std::shared_ptr<void>						m_micromapKeepAlive;
 };
 
 void freeAccelerationStructure(ZDevice, VkAccelerationStructureKHR, VkAllocationCallbacksPtr);
@@ -60,13 +81,57 @@ typedef ZDeletable<VkAccelerationStructureKHR,
 	uint32_t // instance count
 > ZTopAccelerationStructure;
 
+void freeMicromap(ZDevice, VkMicromapEXT, VkAllocationCallbacksPtr);
+typedef ZDeletable<VkMicromapEXT,
+	decltype(&freeMicromap), &freeMicromap,
+	std::integer_sequence<int, (0 + DontDereferenceParamOffset), -1, 1>,
+	ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
+	ZDistType<SomeZero, ZBuffer>, // micromap backing buffer
+	ZDistType<SomeOne, ZBuffer>, // build input buffer [triangle array | opacity data | index buffer]
+	ZDistType<SomeTwo, ZBuffer>, // build scratch buffer
+	ZDistType<SizeFirst, VkDeviceSize>, // opacity data offset within the input buffer
+	ZDistType<SizeSecond, VkDeviceSize>, // opacity index buffer offset within the input buffer
+	VkMicromapUsageEXT // usage counts (count / subdivisionLevel / format)
+> ZOpacityMicromap;
+
 void onEnablingRayTracingFeatures(add_ref<DeviceCaps> caps);
+// Enables VK_EXT_opacity_micromap on top of the ray-tracing features above.
+void onEnablingOpacityMicromapFeatures(add_ref<DeviceCaps> caps);
+
+// One opacity micromap covering triangleCount triangles, each with its own micromap
+// triangle (subtriangle states packed in opacityData). mode is 2 (2-state) or 4 (4-state).
+struct OpacityMicromapInfo
+{
+	uint32_t				triangleCount;
+	uint32_t				mode;
+	uint32_t				subdivisionLevel;
+	std::vector<uint8_t>	opacityData; // size == triangleMicromapBytes(mode, subdivisionLevel) * triangleCount
+};
+
+// Number of subtriangles per triangle for a given subdivision level (1 << (2 * level)).
+uint32_t opacityMicromapSubtriangleCount(uint32_t subdivisionLevel);
+// Number of opacity-data bytes per triangle for a given mode (2 or 4) and subdivision level.
+uint32_t opacityMicromapTriangleBytes(uint32_t mode, uint32_t subdivisionLevel);
+
+ZOpacityMicromap createOpacityMicromap(ZDevice device, add_cref<OpacityMicromapInfo> info);
+void commandBufferBuildMicromap(ZCommandBuffer cmd, ZOpacityMicromap micromap);
 
 ZAccelerationStructureGeometry
 makeTrianglesGeometry(
 	ZDevice device,
 	add_cref<std::vector<Vec3>> vertices,
 	add_cref<std::vector<uint32_t>> indices
+);
+
+// Like makeTrianglesGeometry but attaches an opacity micromap. The geometry must contain
+// micromap.usage.count triangles; geometry triangle t maps to micromap triangle t
+// (identity opacity index buffer, indexStride == sizeof(uint32_t)). The geometry is created
+// non-opaque so any-hit shaders can run for unknown subtriangles.
+ZAccelerationStructureGeometry
+makeTrianglesGeometryWithOpacityMicromap(
+	ZDevice device,
+	add_cref<std::vector<Vec3>> vertices,
+	ZOpacityMicromap micromap
 );
 
 VkTransformMatrixKHR getTransformMatrix();

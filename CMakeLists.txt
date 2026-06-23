@@ -7,6 +7,7 @@ cmake_minimum_required(VERSION 3.10.2)
 project(vtf-libs CXX)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/VtfCommon.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/QtCreatorGen.cmake)
 
 add_subdirectory(pdriver)
 include_directories(pdriver)
@@ -17,6 +18,7 @@ include_directories(
 	external/stl_reader
 	external/glm
 	external/tinygltf
+    external/magic_enum/include/magic_enum
 	)
 
 add_subdirectory(driver)
@@ -60,6 +62,9 @@ add_subdirectory(framework)
 include_directories(framework)
 add_dependencies(framework external compiler)
 
+# Detects Vtf Libs Version and defines VTF_LIBS_VERSION_*,
+include(${CMAKE_CURRENT_SOURCE_DIR}/getvtflibsver/getvtflibsver.cmake)
+
 add_subdirectory(rejtrejsing)
 include_directories(rejtrejsing)
 add_dependencies(rejtrejsing external compiler)
@@ -72,6 +77,7 @@ set(_vtf_libs_includes
 	${CMAKE_CURRENT_SOURCE_DIR}/external/stl_reader
 	${CMAKE_CURRENT_SOURCE_DIR}/external/glm
 	${CMAKE_CURRENT_SOURCE_DIR}/external/tinygltf
+    ${CMAKE_CURRENT_SOURCE_DIR}/external/magic_enum/include/magic_enum
 	${CMAKE_CURRENT_SOURCE_DIR}/driver
 	${CMAKE_CURRENT_SOURCE_DIR}/console
 	${CMAKE_CURRENT_SOURCE_DIR}/compiler
@@ -84,3 +90,21 @@ if(VTF_LIBS_AS_SUBPROJECT)
 else()
 	set(VTF_LIBS_INCLUDE_DIRS ${_vtf_libs_includes} CACHE INTERNAL "vtf-libs include directories")
 endif()
+
+set(GENERATE_QTCREATOR_FILES "" CACHE STRING "Base name for Qt Creator files (*.files, *.includes)")
+if(GENERATE_QTCREATOR_FILES STREQUAL "")
+    message(STATUS "GENERATE_QTCREATOR_FILES is NOT st in ${CMAKE_PROJECT_NAME}")
+    message(STATUS "  * Use -DGENERATE_QTCREATOR_FILES=ABC to generate ABC.files and ABC.includes.")
+    message(STATUS "  * Backup your existing files before, they will be permanently overwritten.")
+    message(STATUS "  * Run \"generate_qtcreator_files\" target.")
+else()
+    message(STATUS "[QtCreator Gen] Auto-generating files enabled with a name: ${GENERATE_QTCREATOR_FILES}.files/.includes")
+    register_qtcreator_target(pdriver)
+    register_qtcreator_target(driver)
+    register_qtcreator_target(console)
+    register_qtcreator_target(compiler)
+    register_qtcreator_target(renderdoc)
+    register_qtcreator_target(framework)
+    register_qtcreator_target(rejtrejsing)
+endif()
+

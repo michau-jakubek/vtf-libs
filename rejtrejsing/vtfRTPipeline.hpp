@@ -121,6 +121,14 @@ std::shared_ptr<RTPipelineSettings> makeRTPipelineSettings ();
 
 void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<PipelineShaderGroupOrder> order);
 
+// Wrapper allowing extra VkPipelineCreateFlags (e.g. VK_PIPELINE_CREATE_RAY_TRACING_OPACITY_MICROMAP_BIT_EXT)
+// to be forwarded to createRayTracingPipeline() through the variadic settings mechanism.
+struct RTPipelineCreateFlags
+{
+	VkPipelineCreateFlags flags;
+};
+void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<RTPipelineCreateFlags> createFlags);
+
 // end of template recursion
 void updateSettings (add_ref<RTPipelineSettings>);
 

@@ -8,6 +8,7 @@
 #include "vtfBacktrace.hpp"
 #include "vulkan/vulkan_to_string.hpp"
 
+#include <cstring>
 #include <map>
 #include <numeric>
 
@@ -135,6 +136,213 @@ ZAccelerationStructureGeometry makeTrianglesGeometry(
 	add_cref<std::vector<uint32_t>> indices)
 {
 	return ZAccelerationStructureGeometry(device, vertices, indices);
+}
+
+void onEnablingOpacityMicromapFeatures(add_ref<DeviceCaps> caps)
+{
+	caps.addUpdateFeatureIf(&VkPhysicalDeviceOpacityMicromapFeaturesEXT::micromap)
+		.checkSupported("micromap");
+	caps.addExtension(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME).checkSupported();
+}
+
+void freeMicromap(ZDevice dev, VkMicromapEXT micromap, VkAllocationCallbacksPtr cbs)
+{
+	add_cref<ZDeviceInterface> di = dev.getInterface();
+	VTF_CALL_CHECK(di.vkDestroyMicromapEXT, *dev, micromap, cbs);
+}
+
+uint32_t opacityMicromapSubtriangleCount(uint32_t subdivisionLevel)
+{
+	return 1u << (2u * subdivisionLevel);
+}
+
+uint32_t opacityMicromapTriangleBytes(uint32_t mode, uint32_t subdivisionLevel)
+{
+	const uint32_t numSubtriangles = opacityMicromapSubtriangleCount(subdivisionLevel);
+	return (mode == 2u) ? ((numSubtriangles + 7u) / 8u) : ((numSubtriangles + 3u) / 4u);
+}
+
+ZOpacityMicromap createOpacityMicromap(ZDevice device, add_cref<OpacityMicromapInfo> info)
+{
+	ASSERTMSG(info.mode == 2u || info.mode == 4u, "Opacity micromap mode must be 2 or 4");
+	ASSERTMSG(info.triangleCount, "Triangle count must not be zero");
+
+	add_cref<ZDeviceInterface> di = device.getInterface();
+	const VkAllocationCallbacksPtr callbacks = device.getParam<VkAllocationCallbacksPtr>();
+
+	const uint32_t triangleCount = info.triangleCount;
+	const uint32_t triangleBytes = opacityMicromapTriangleBytes(info.mode, info.subdivisionLevel);
+	const VkOpacityMicromapFormatEXT format = (info.mode == 2u)
+		? VK_OPACITY_MICROMAP_FORMAT_2_STATE_EXT
+		: VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT;
+
+	ASSERTMSG(info.opacityData.size() == size_t(triangleBytes) * triangleCount,
+		"Opacity data size mismatch, expected ", size_t(triangleBytes) * triangleCount,
+		" got ", info.opacityData.size());
+
+	// Input buffer layout: [triangle array][opacity data][opacity index buffer], each 256-aligned.
+	const VkDeviceSize alignment			= 256u;
+	const VkDeviceSize triangleArrayOffset	= 0u;
+	const VkDeviceSize triangleArraySize	= VkDeviceSize(sizeof(VkMicromapTriangleEXT)) * triangleCount;
+	const VkDeviceSize dataOffset			= ROUNDUP(triangleArraySize, alignment);
+	const VkDeviceSize dataSize				= VkDeviceSize(triangleBytes) * triangleCount;
+	const VkDeviceSize indexOffset			= ROUNDUP(dataOffset + dataSize, alignment);
+	const VkDeviceSize indexSize			= VkDeviceSize(sizeof(uint32_t)) * triangleCount;
+	const VkDeviceSize inputSize			= indexOffset + indexSize;
+
+	ZBuffer inputBuffer = createBuffer<uint8_t>(device, uint32_t(inputSize),
+		ZBufferUsageFlags(VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT,
+							VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+							VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT),
+		ZMemoryPropertyHostFlags);
+
+	std::vector<uint8_t> host(size_t(inputSize), uint8_t(0));
+	for (uint32_t i = 0u; i < triangleCount; ++i)
+	{
+		VkMicromapTriangleEXT tri{};
+		tri.dataOffset			= triangleBytes * i;
+		tri.subdivisionLevel	= uint16_t(info.subdivisionLevel);
+		tri.format				= uint16_t(format);
+		std::memcpy(&host[size_t(triangleArrayOffset) + i * sizeof(VkMicromapTriangleEXT)], &tri, sizeof(tri));
+	}
+	std::memcpy(&host[size_t(dataOffset)], info.opacityData.data(), info.opacityData.size());
+	for (uint32_t i = 0u; i < triangleCount; ++i)
+	{
+		std::memcpy(&host[size_t(indexOffset) + i * sizeof(uint32_t)], &i, sizeof(uint32_t));
+	}
+	bufferWrite(inputBuffer, host);
+
+	VkMicromapUsageEXT usage{};
+	usage.count				= triangleCount;
+	usage.subdivisionLevel	= info.subdivisionLevel;
+	usage.format			= uint32_t(format);
+
+	VkMicromapBuildInfoEXT buildInfo{};
+	buildInfo.sType					= VK_STRUCTURE_TYPE_MICROMAP_BUILD_INFO_EXT;
+	buildInfo.type					= VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
+	buildInfo.flags					= 0u;
+	buildInfo.mode					= VK_BUILD_MICROMAP_MODE_BUILD_EXT;
+	buildInfo.dstMicromap			= VK_NULL_HANDLE;
+	buildInfo.usageCountsCount		= 1u;
+	buildInfo.pUsageCounts			= &usage;
+	buildInfo.ppUsageCounts			= nullptr;
+	buildInfo.triangleArrayStride	= sizeof(VkMicromapTriangleEXT);
+
+	VkMicromapBuildSizesInfoEXT sizeInfo{};
+	sizeInfo.sType = VK_STRUCTURE_TYPE_MICROMAP_BUILD_SIZES_INFO_EXT;
+
+	VTF_CALL_CHECK(di.vkGetMicromapBuildSizesEXT,
+		*device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &buildInfo, &sizeInfo);
+
+	ZBuffer backingBuffer = createBuffer(device, sizeInfo.micromapSize,
+		ZBufferUsageFlags(VK_BUFFER_USAGE_MICROMAP_STORAGE_BIT_EXT, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT),
+		ZMemoryPropertyDeviceFlags);
+	ZBuffer scratchBuffer = createBuffer(device, sizeInfo.buildScratchSize,
+		ZBufferUsageFlags(VK_BUFFER_USAGE_MICROMAP_STORAGE_BIT_EXT, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT),
+		ZMemoryPropertyDeviceFlags);
+
+	ZOpacityMicromap micromap(VK_NULL_HANDLE, device, callbacks,
+		backingBuffer, inputBuffer, scratchBuffer, dataOffset, indexOffset, usage);
+
+	VkMicromapCreateInfoEXT createInfo{};
+	createInfo.sType	= VK_STRUCTURE_TYPE_MICROMAP_CREATE_INFO_EXT;
+	createInfo.buffer	= *backingBuffer;
+	createInfo.offset	= 0u;
+	createInfo.size		= sizeInfo.micromapSize;
+	createInfo.type		= VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
+
+	VKASSERT(VTF_CALL_CHECK(di.vkCreateMicromapEXT, *device, &createInfo, callbacks, micromap.setter()));
+
+	return micromap;
+}
+
+void commandBufferBuildMicromap(ZCommandBuffer cmd, ZOpacityMicromap micromap)
+{
+	ZDevice device = cmd.getParam<ZDevice>();
+	add_cref<ZDeviceInterface> di = device.getInterface();
+
+	ZBuffer inputBuffer = micromap.getParam<ZDistType<SomeOne, ZBuffer>>();
+	ZBuffer scratchBuffer = micromap.getParam<ZDistType<SomeTwo, ZBuffer>>();
+	const VkDeviceSize dataOffset = micromap.getParam<ZDistType<SizeFirst, VkDeviceSize>>().get();
+	add_ref<VkMicromapUsageEXT> usage = micromap.getParamRef<VkMicromapUsageEXT>();
+
+	VkMicromapBuildInfoEXT buildInfo{};
+	buildInfo.sType					= VK_STRUCTURE_TYPE_MICROMAP_BUILD_INFO_EXT;
+	buildInfo.type					= VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
+	buildInfo.mode					= VK_BUILD_MICROMAP_MODE_BUILD_EXT;
+	buildInfo.dstMicromap			= *micromap;
+	buildInfo.usageCountsCount		= 1u;
+	buildInfo.pUsageCounts			= &usage;
+	buildInfo.data.deviceAddress			= bufferGetAddress(inputBuffer) + dataOffset;
+	buildInfo.scratchData.deviceAddress		= bufferGetAddress(scratchBuffer);
+	buildInfo.triangleArray.deviceAddress	= bufferGetAddress(inputBuffer); // triangle array at offset 0
+	buildInfo.triangleArrayStride			= sizeof(VkMicromapTriangleEXT);
+
+	VTF_CALL_CHECK(di.vkCmdBuildMicromapsEXT, *cmd, 1u, &buildInfo);
+
+	VkMemoryBarrier2 barrier{};
+	barrier.sType			= VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	barrier.srcStageMask	= VK_PIPELINE_STAGE_2_MICROMAP_BUILD_BIT_EXT;
+	barrier.srcAccessMask	= VK_ACCESS_2_MICROMAP_WRITE_BIT_EXT;
+	barrier.dstStageMask	= VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+	barrier.dstAccessMask	= VK_ACCESS_2_MICROMAP_READ_BIT_EXT;
+
+	VkDependencyInfo dependency{};
+	dependency.sType				= VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount	= 1u;
+	dependency.pMemoryBarriers		= &barrier;
+
+	VTF_CALL_CHECK(di.vkCmdPipelineBarrier2KHR, *cmd, &dependency);
+}
+
+void ZAccelerationStructureGeometry::attachOpacityMicromap(
+	std::shared_ptr<void> keepAlive,
+	add_cref<VkMicromapUsageEXT> usage,
+	VkMicromapEXT micromap,
+	VkDeviceAddress indexBufferDeviceAddress,
+	VkDeviceSize indexStride,
+	VkIndexType indexType,
+	uint32_t baseTriangle)
+{
+	m_micromapKeepAlive = keepAlive;
+	m_micromap = std::make_shared<OpacityMicromapAttachment>();
+	m_micromap->usage = usage;
+
+	add_ref<VkAccelerationStructureTrianglesOpacityMicromapEXT> a = m_micromap->attach;
+	a = VkAccelerationStructureTrianglesOpacityMicromapEXT{};
+	a.sType				= VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_EXT;
+	a.pNext				= nullptr;
+	a.indexType			= indexType;
+	a.indexBuffer.deviceAddress = indexBufferDeviceAddress;
+	a.indexStride		= indexStride;
+	a.baseTriangle		= baseTriangle;
+	a.usageCountsCount	= 1u;
+	a.pUsageCounts		= &m_micromap->usage;
+	a.ppUsageCounts		= nullptr;
+	a.micromap			= micromap;
+
+	this->geometry.triangles.pNext = &m_micromap->attach;
+}
+
+ZAccelerationStructureGeometry makeTrianglesGeometryWithOpacityMicromap(
+	ZDevice device,
+	add_cref<std::vector<Vec3>> vertices,
+	ZOpacityMicromap micromap)
+{
+	ZAccelerationStructureGeometry geom(device, vertices, {});
+	geom.flags = VkGeometryFlagsKHR(0); // non-opaque so any-hit may run for unknown subtriangles
+
+	ZBuffer inputBuffer = micromap.getParam<ZDistType<SomeOne, ZBuffer>>();
+	const VkDeviceSize indexOffset = micromap.getParam<ZDistType<SizeSecond, VkDeviceSize>>().get();
+
+	geom.attachOpacityMicromap(
+		std::make_shared<ZOpacityMicromap>(micromap),
+		micromap.getParamRef<VkMicromapUsageEXT>(),
+		*micromap,
+		bufferGetAddress(inputBuffer) + indexOffset,
+		VkDeviceSize(sizeof(uint32_t)));
+
+	return geom;
 }
 
 VkAccelerationStructureBuildGeometryInfoKHR

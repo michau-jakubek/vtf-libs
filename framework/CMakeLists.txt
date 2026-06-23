@@ -3,10 +3,12 @@ if(DESCRIPTOR_HEAP_AVAILABLE)
 endif()
 
 set(framework_files
+	vtf_libs_version.hpp
 	demangle.hpp
 	demangle.cpp
 	stb_image.cpp
 	stb_image.hpp
+    vtf_tiny_gltf.hpp
 	vtfLocale.cpp
 	vtfLocale.hpp
 	vtfVulkan.hpp

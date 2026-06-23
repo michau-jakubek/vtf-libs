@@ -55,6 +55,7 @@ available_repos = [
     ( "stl_reader", "https://github.com/sreiter/stl_reader.git",    "master",   False),
     ( "glm",        "https://github.com/g-truc/glm",                "master",   False),
     ( "tinygltf",   "https://github.com/syoyo/tinygltf.git",        "release",  False),
+    ( "magic_enum", "https://github.com/Neargye/magic_enum.git",    "master",   False),
 ]
 
 required_repos = []

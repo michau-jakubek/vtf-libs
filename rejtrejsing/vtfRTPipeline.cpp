@@ -864,6 +864,9 @@ std::shared_ptr<RTPipelineSettings> makeRTPipelineSettings ()
 void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<PipelineShaderGroupOrder> order) {
 	settings.shaderOrder = order;
 }
+void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<RTPipelineCreateFlags> createFlags) {
+	settings.flags |= createFlags.flags;
+}
 void updateSettings (add_ref<RTPipelineSettings>) {}
 
 ZPipeline createRayTracingPipeline (

@@ -140,6 +140,10 @@ else()
 	message(STATUS "Define preprocessor constant: VTF_SAFETY_CRITICAL=0")
 endif()
 
+# Since 1.0.1 version
+set(VTF_LIBS_VERSION_ENABLED 1)
+add_compile_definitions(VTF_LIBS_VERSION_ENABLED)
+
 if(VTF_AS_DLL)
 	add_definitions(-DVTF_AS_DLL=1)
 	message(STATUS "Define preprocessor constant: VTF_AS_DLL=1")
@@ -152,3 +156,4 @@ endif()
 # VK_VERSION_1_4_AVAILABLE and DESCRIPTOR_HEAP_AVAILABLE. Folded into the shared
 # setup so both the libraries (framework) and the executable (tests) see them.
 include(${CMAKE_CURRENT_LIST_DIR}/../getvkhver/getvkhver.cmake)
+
