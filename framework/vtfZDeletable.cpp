@@ -166,6 +166,12 @@ void vtfDestroyBuffer(void_cptr obj, VkDevice dev, VkBuffer buff, const VkAlloca
 	VTF_CALL_CHECK(di.vkDestroyBuffer, dev, buff, cbs);
 }
 
+void vtfDestroyBufferView(void_cptr obj, VkDevice dev, VkBufferView view, const VkAllocationCallbacks* cbs)
+{
+    add_cref<ZDeviceInterface> di = reinterpret_cast<add_cptr<ZDevice>>(obj)->getInterface();
+    VTF_CALL_CHECK(di.vkDestroyBufferView, dev, view, cbs);
+}
+
 void vtfDestroyDescriptorPool(void_cptr obj, VkDevice dev, VkDescriptorPool dp, const VkAllocationCallbacks* cbs)
 {
 	add_cref<ZDeviceInterface> di = reinterpret_cast<add_cptr<ZDevice>>(obj)->getInterface();
@@ -234,3 +240,32 @@ void vtfDestroyQueryPool(void_cptr obj, VkDevice dev, VkQueryPool qp, const VkAl
 	add_cref<ZDeviceInterface> di = reinterpret_cast<add_cptr<ZDevice>>(obj)->getInterface();
 	VTF_CALL_CHECK(di.vkDestroyQueryPool, dev, qp, cbs);
 }
+
+#if DESCRIPTOR_HEAP_AVAILABLE
+void freeHeapMappings(add_ptr<ZDescriptorHeapMappings>) {}
+ZDescriptorHeapMappings::ZDescriptorHeapMappings(
+	VkDescriptorMappingSourceEXT source, uint32_t descriptorSet, VkDeviceSize baseOffset)
+{
+	[this](add_ptr<add_ptr<ZDescriptorHeapMappings>> pp) { *pp = this; }(setter());
+	setParam<VkDescriptorMappingSourceEXT>(source);
+	setParam<VkDeviceSize>(baseOffset);
+	setParam<uint32_t>(descriptorSet);
+}
+add_cref<VkDescriptorSetAndBindingMappingEXT> ZDescriptorHeapMappings::operator[](uint32_t index) const
+{
+	ASSERTMSG(has_handle() && getMappingCount(),
+		"Mappings must have a handle and at least one binding-mapping element");
+	ASSERTMSG(index < getMappingCount(),
+		"Index (", index, ") out of bounds (", getMappingCount(), ").");
+	return getMappings()[index];
+}
+add_cptr<VkDescriptorSetAndBindingMappingEXT> ZDescriptorHeapMappings::getMappings() const
+{
+	//add_cref<std::vector<VkDescriptorSetAndBindingMappingEXT>> mappings =
+	return getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>().data();
+}
+std::size_t ZDescriptorHeapMappings::getMappingCount() const
+{
+	return getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>().size();
+}
+#endif

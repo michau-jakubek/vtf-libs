@@ -27,6 +27,21 @@
 namespace vtf
 {
 
+TriLogicInt::TriLogicInt (TriLogicInt r0, std::initializer_list<TriLogicInt> rn)
+    : m_value{}, m_hasValue(false)
+{
+    if (r0.hasValue()) {
+        m_value += r0.value();
+        m_hasValue = true;
+    }
+    for (TriLogicInt r : rn) {
+        if (r.hasValue()) {
+            m_value += r.value();
+            m_hasValue = true;
+        }
+    }
+}
+
 Boolean boolean (bool value, bool yesno) { return Boolean{ value, yesno }; }
 std::ostream& operator<< (std::ostream& str, const Boolean& value)
 {

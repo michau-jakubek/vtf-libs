@@ -836,19 +836,33 @@ PipelineShaderGroupOrder PipelineShaderGroupOrder::Default(Order{
 
 struct RTPipelineSettings
 {
-	VkPipelineCreateFlags	flags;
+	VkPipelineCreateFlags	createFlags;
+#if VK_VERSION_1_4_AVAILABLE
+	VkPipelineCreateFlags2	createFlags2;
+#endif
 	const VkPipelineLibraryCreateInfoKHR*				pLibraryInfo;
 	const VkRayTracingPipelineInterfaceCreateInfoKHR*	pLibraryInterface;
 	const VkPipelineDynamicStateCreateInfo* pDynamicState;
+#if DESCRIPTOR_HEAP_AVAILABLE
+	ZDescriptorHeapMappings mappings;
+#endif
+	ZPipelineLayout	pipelineLayout;
 	VkPipeline	basePipelineHandle;
 	int32_t		basePipelineIndex;
 	uint32_t	maxPipelineRayRecursionDepth;
 	PipelineShaderGroupOrder shaderOrder;
 	RTPipelineSettings()
-		: flags(0)
+		: createFlags{}
+#if VK_VERSION_1_4_AVAILABLE
+		, createFlags2{}
+#endif
 		, pLibraryInfo(nullptr)
 		, pLibraryInterface(nullptr)
 		, pDynamicState(nullptr)
+#if DESCRIPTOR_HEAP_AVAILABLE
+		, mappings(VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT, 0u, 0u)
+#endif
+		, pipelineLayout()
 		, basePipelineHandle(VK_NULL_HANDLE)
 		, basePipelineIndex(-1)
 		, maxPipelineRayRecursionDepth(1)
@@ -861,32 +875,78 @@ std::shared_ptr<RTPipelineSettings> makeRTPipelineSettings ()
 	return std::make_unique<RTPipelineSettings>();
 }
 
-void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<PipelineShaderGroupOrder> order) {
+void updateKnownSettings (
+	add_ref<RTPipelineSettings> settings,
+	add_ref<ZSpecializationInfo>,
+	add_cref<PipelineShaderGroupOrder> order)
+{
 	settings.shaderOrder = order;
 }
-void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<RTPipelineCreateFlags> createFlags) {
-	settings.flags |= createFlags.flags;
+
+void updateKnownSettings (
+	add_ref<RTPipelineSettings> s,
+	add_ref<ZSpecializationInfo>,
+	ZPipelineLayout pipelineLayout)
+{
+	s.pipelineLayout = pipelineLayout;
 }
-void updateSettings (add_ref<RTPipelineSettings>) {}
+
+void updateKnownSettings (
+	add_ref<RTPipelineSettings> settings,
+	add_ref<ZSpecializationInfo>,
+	ZPipelineCreateFlags createFlags)
+{
+	settings.createFlags = createFlags();
+}
+
+void updateKnownSettings (
+	add_ref<RTPipelineSettings>,
+	add_ref<ZSpecializationInfo> specInfo,
+	add_cref<ZSpecializationInfo> update)
+{
+	specInfo.addEntries(update);
+}
+
+#if VK_VERSION_1_4_AVAILABLE
+void updateKnownSettings(
+	add_ref<RTPipelineSettings> s,
+	add_ref<ZSpecializationInfo>,
+	ZDistType<Flags2, VkPipelineCreateFlags2> flags2)
+{
+	s.createFlags2 = flags2;
+}
+#endif
+
+#if DESCRIPTOR_HEAP_AVAILABLE
+void updateKnownSettings(
+	add_ref<RTPipelineSettings> settings,
+	add_ref<ZSpecializationInfo> /*specInfo*/,
+	ZDescriptorHeapMappings mappings)
+{
+	settings.mappings = mappings;
+}
+#endif
+
+void updateSettings (add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo>) {}
 
 ZPipeline createRayTracingPipeline (
-	ZPipelineLayout layout,
 	add_cref<std::vector<ZShaderModule>> rtShaders,
-	add_cptr<RTPipelineSettings> pSettings)
+	add_cptr<RTPipelineSettings> pSettings,
+	add_ref<ZSpecializationInfo> zSpecInfo)
 {
 	ASSERTMSG(rtShaders.size(), "Shader list must not be empty");
 	const uint32_t collectionNum = decombineGroup(SBTShaderGroup(
 		std::get<COLLECTION_INDEX>(rtShaders[0].getParam<tuple4>()))).first.groupIndex();
 	add_cref<PipelineShaderGroupOrder> pipelineShaderGroupOrder = pSettings->shaderOrder;
 
-	ZDevice device = layout.getParam<ZDevice>();
+	ZDevice device = rtShaders[0].getParam<ZDevice>();
 	add_cref<ZDeviceInterface> di = device.getInterface();
-	auto callbacks = layout.getParam<VkAllocationCallbacksPtr>();
+	auto callbacks = device.getParam<VkAllocationCallbacksPtr>();
 	add_ref<ProgressRecorder> progressRecorder =
 		device.getParam<ZPhysicalDevice>().getParam<ZInstance>().getParamRef<ProgressRecorder>();
 	using SBTShaderGroup = RTShaderCollection::SBTShaderGroup;
 
-	ZPipeline pipeline(VK_NULL_HANDLE, device, callbacks, layout,
+	ZPipeline pipeline(VK_NULL_HANDLE, device, callbacks, pSettings->pipelineLayout,
 		{/*renderpass*/ }, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, VkPipelineCreateFlags(0),
 		rtShaders, pipelineShaderGroupOrder.toInt(), {/*shader group count*/});
 	add_ref<std::vector<ZShaderModule>> pipelineShaders = pipeline.getParamRef<std::vector<ZShaderModule>>();
@@ -973,28 +1033,55 @@ ZPipeline createRayTracingPipeline (
 	ASSERTION(allPipelineGroupCount == pipelineGroupIndex);
 	pipeline.setParam<ZDistType<Count, uint32_t>>(allPipelineGroupCount);
 
+	void_ptr pipeCIpNext = nullptr;
+	void_ptr stageCIpNext = nullptr;
+#if VK_VERSION_1_4_AVAILABLE
+	VkPipelineCreateFlags2CreateInfo ciFlags2 = makeVkStruct();
+	ciFlags2.flags = pSettings->createFlags2 | pSettings->createFlags;
+	pipeCIpNext = &ciFlags2;
+#else
+	VkPipelineCreateFlags ciFlags = VkPipelineCreateFlags(0);
+#endif
+
+	const VkPipelineLayout layout = pSettings->pipelineLayout.has_handle() ? *pSettings->pipelineLayout : VK_NULL_HANDLE;
+#if DESCRIPTOR_HEAP_AVAILABLE
+	VkShaderDescriptorSetAndBindingMappingInfoEXT mappingInfo;
+	if (pSettings->mappings.has_handle() && pSettings->mappings.getMappingCount())
+	{
+		ASSERTMSG(layout == VK_NULL_HANDLE, "VkPipelineLayout must be null when using ", VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
+		mappingInfo = makeVkStruct();
+		mappingInfo.mappingCount = static_cast<uint32_t>(pSettings->mappings.getMappingCount());
+		mappingInfo.pMappings = pSettings->mappings.getMappings();
+		ciFlags2.flags |= VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+		stageCIpNext = &mappingInfo;
+	}
+#endif
+
+	const VkSpecializationInfo specInfo = zSpecInfo();
+
 	std::transform(pipelineShaders.begin(), pipelineShaders.end(), pipelineStages.begin(),
 		[&](add_cref<ZShaderModule> module) -> VkPipelineShaderStageCreateInfo {
 			VkPipelineShaderStageCreateInfo stage{};
 			stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-			stage.pNext = nullptr;
+			stage.pNext = stageCIpNext;
 			stage.module = *module;
 			stage.stage = module.getParam<VkShaderStageFlagBits>();
 			stage.flags = VkPipelineShaderStageCreateFlags(0);
 			stage.pName = module.getParamRef<std::string>().c_str();
-			stage.pSpecializationInfo = nullptr;
+			stage.pSpecializationInfo = zSpecInfo.empty() ? nullptr : &specInfo;
 			return stage;
 		});
 
 	VkRayTracingPipelineCreateInfoKHR info = {};
 	info.sType		= VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
+	info.pNext		= pipeCIpNext;
 	info.stageCount	= data_count(pipelineStages);
 	info.pStages	= pipelineStages.data();
 	info.groupCount	= pipelineGroupIndex;
 	info.pGroups	= pipelineGroups.data();
-	info.layout		= *layout;
+	info.layout		= layout;
 
-	info.flags		= pSettings->flags;
+	info.flags		= pipeCIpNext ? VkPipelineCreateFlags{} : pSettings->createFlags;
 	info.pLibraryInfo		= pSettings->pLibraryInfo;
 	info.pLibraryInterface	= pSettings->pLibraryInterface;
 	info.pDynamicState		= pSettings->pDynamicState;

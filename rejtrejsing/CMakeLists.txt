@@ -1,18 +1,21 @@
-set(rt_files
-	vtfRTTypes.cpp
+set(rt_headers
 	vtfRTTypes.hpp
-	vtfRTLayoutManager.cpp
 	vtfRTLayoutManager.hpp
-	vtfRTShaderCollection.cpp
 	vtfRTShaderCollection.hpp
-	vtfRTPipeline.cpp
 	vtfRTPipeline.hpp
+)
+
+set(rt_sources
+	vtfRTTypes.cpp
+	vtfRTLayoutManager.cpp
+	vtfRTShaderCollection.cpp
+	vtfRTPipeline.cpp
 	vtfRTUnitTests.cpp
 )
 
 set(rt_libs console framework driver)
 
-add_library(rejtrejsing STATIC ${rt_files})
+add_library(rejtrejsing STATIC ${rt_headers} ${rt_sources})
 
 target_include_directories(rejtrejsing
                            BEFORE PRIVATE ${GLFW3_INCLUDE_DIR}

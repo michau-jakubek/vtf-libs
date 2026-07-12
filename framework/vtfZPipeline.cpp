@@ -697,9 +697,13 @@ struct ComputePipelineSettings
     ZPipelineCache      pipelineCache;
     ZPipelineLayout     pipelineLayout;
 
-    uint32_t                                        mappingCount;
+#if VK_VERSION_1_4_AVAILABLE
+	VkPipelineCreateFlags2	createFlags2;
+#endif
+	ZPipelineCreateFlags	createFlags;
+
 #if DESCRIPTOR_HEAP_AVAILABLE
-    add_cptr<VkDescriptorSetAndBindingMappingEXT>   pMappings;
+	ZDescriptorHeapMappings	mappings;
 #endif
 
     UVec3				localSizeValues;
@@ -709,9 +713,12 @@ struct ComputePipelineSettings
     ComputePipelineSettings()
         : pipelineCache()
         , pipelineLayout()
-        , mappingCount(0u)
+#if VK_VERSION_1_4_AVAILABLE
+		, createFlags2{}
+#endif
+		, createFlags{}
 #if DESCRIPTOR_HEAP_AVAILABLE
-        , pMappings(nullptr)
+        , mappings(VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT, 0u, 0u)
 #endif
         , localSizeValues(UVec3(INVALID_UINT32))
         , localSizeIndices(IVec3(-1))
@@ -739,6 +746,17 @@ void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializ
 {
     s.localSizeValues = localSizeValues;
 }
+void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>, add_cref<ZPipelineCreateFlags> flags)
+{
+	s.createFlags = flags;
+}
+#if VK_VERSION_1_4_AVAILABLE
+void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>,
+						  ZDistType<Flags2, VkPipelineCreateFlags2> flags2)
+{
+	s.createFlags2 = flags2;
+}
+#endif
 void updateKnownSettings (
     add_ref<ComputePipelineSettings>,
     add_ref<ZSpecializationInfo> specInfo,
@@ -747,10 +765,9 @@ void updateKnownSettings (
     specInfo.addEntries(update);
 }
 #if DESCRIPTOR_HEAP_AVAILABLE
-void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>, add_cref<DescriptorHeapMappings> mappings)
+void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>, ZDescriptorHeapMappings mappings)
 {
-    s.mappingCount = data_count(mappings);
-    s.pMappings = mappings.data();
+	s.mappings = mappings;
 }
 #endif // DESCRIPTOR_HEAP_AVAILABLE
 
@@ -803,7 +820,7 @@ bool computePipelineVerifyLimits (ZDevice device, add_cref<UVec3> wgSizes, bool 
 ZPipeline createComputePipelineImpl (
     ZShaderModule                    shaderModule,
     add_ref<ComputePipelineSettings> settings,
-    add_ref<ZSpecializationInfo>     info)
+    add_ref<ZSpecializationInfo>     zSpecInfo)
 {
     ZDevice                         device		= shaderModule.getParam<ZDevice>();
     add_cref<ZDeviceInterface>      di			= device.getInterface();
@@ -827,17 +844,18 @@ ZPipeline createComputePipelineImpl (
                                    || (localSizes_y != INVALID_UINT32 && localSizes_y != 0u)
                                    || (localSizes_z != INVALID_UINT32 && localSizes_z != 0u);
     if (localSizes_x != INVALID_UINT32 && localSizes_x != 0u)
-        info.addEntry(make_signed(localSizes_x), make_unsigned(settings.localSizeIndices.x()));
+        zSpecInfo.addEntry(make_signed(localSizes_x), make_unsigned(settings.localSizeIndices.x()));
     if (localSizes_y != INVALID_UINT32 && localSizes_y != 0u)
-        info.addEntry(make_signed(localSizes_y), make_unsigned(settings.localSizeIndices.y()));
+		zSpecInfo.addEntry(make_signed(localSizes_y), make_unsigned(settings.localSizeIndices.y()));
     if (localSizes_z != INVALID_UINT32 && localSizes_z != 0u)
-        info.addEntry(make_signed(localSizes_z), make_unsigned(settings.localSizeIndices.z()));
+		zSpecInfo.addEntry(make_signed(localSizes_z), make_unsigned(settings.localSizeIndices.z()));
     if (autoLocalSizesIDs) computePipelineVerifyLimits(device, settings.localSizeValues, true);
 
     void_ptr pipeCIpNext = nullptr;
     void_ptr stageCIpNext = nullptr;
 #if VK_VERSION_1_4_AVAILABLE
     VkPipelineCreateFlags2CreateInfo ciFlags = makeVkStruct();
+	ciFlags.flags = settings.createFlags2;
     pipeCIpNext = &ciFlags;
 #else
     VkPipelineCreateFlags ciFlags = VkPipelineCreateFlags(0);
@@ -845,7 +863,8 @@ ZPipeline createComputePipelineImpl (
 
     const VkPipelineLayout layout  = settings.pipelineLayout.has_handle() ? *settings.pipelineLayout : VK_NULL_HANDLE;
     const VkPipelineCache  cache   = settings.pipelineCache.has_handle() ? *settings.pipelineCache : VK_NULL_HANDLE;
-    if (layout != VK_NULL_HANDLE && settings.pipelineLayout.getParam<bool>(/*enableDescriptorBuffer*/))
+	const bool enableDescriptorBuffer = settings.pipelineLayout.getParam<bool>(/*enableDescriptorBuffer*/);
+    if (layout != VK_NULL_HANDLE && enableDescriptorBuffer)
     {
 #if VK_VERSION_1_4_AVAILABLE
         ciFlags.flags |= VK_PIPELINE_CREATE_2_DESCRIPTOR_BUFFER_BIT_EXT;
@@ -856,36 +875,30 @@ ZPipeline createComputePipelineImpl (
 
 #if DESCRIPTOR_HEAP_AVAILABLE
     VkShaderDescriptorSetAndBindingMappingInfoEXT mappingInfo;
-    if (settings.pMappings)
+    if (settings.mappings.has_handle() && settings.mappings.getMappingCount())
     {
         ASSERTMSG(layout == VK_NULL_HANDLE, "VkPipelineLayout must be null when using ", VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
         mappingInfo = makeVkStruct();
-        mappingInfo.mappingCount = settings.mappingCount;
-        mappingInfo.pMappings    = settings.pMappings;
+		mappingInfo.mappingCount = static_cast<uint32_t>(settings.mappings.getMappingCount());
+		mappingInfo.pMappings = settings.mappings.getMappings();
         ciFlags.flags |= VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
         stageCIpNext = &mappingInfo;
     }
-    else {
-        ASSERTMSG(layout != VK_NULL_HANDLE, "VkPipelineLayout must be null when not using VK_EXT_descriptor_heap");
-    }
 #endif
 
-    const VkSpecializationInfo specInfo = info();
+    const VkSpecializationInfo specInfo = zSpecInfo();
 
     VkPipelineShaderStageCreateInfo	sci = makeVkStruct(stageCIpNext);
 	sci.flags	= VkPipelineShaderStageCreateFlags(0);
 	sci.stage	= VK_SHADER_STAGE_COMPUTE_BIT;
     sci.module	= *shaderModule;
     sci.pName	= shaderModule.getParamRef<std::string>().c_str();
-	sci.pSpecializationInfo	= info.empty() ? nullptr : &specInfo;
+	sci.pSpecializationInfo	= zSpecInfo.empty() ? nullptr : &specInfo;
 
 
-    VkComputePipelineCreateInfo	ci = makeVkStruct(pipeCIpNext);
-#if VK_VERSION_1_4_AVAILABLE
-    ci.flags	= VkPipelineCreateFlags(0);
-#else
-    ci.flags    = ciFlags;
-#endif
+    VkComputePipelineCreateInfo	ci = makeVkStruct(
+		settings.createFlags2 || enableDescriptorBuffer ? pipeCIpNext : nullptr);
+	ci.flags	= settings.createFlags();
 	ci.stage	= sci;
     ci.layout	= layout;
 	ci.basePipelineHandle	= VK_NULL_HANDLE;

@@ -78,8 +78,10 @@ set(framework_files
 	vtfDebugMessenger.cpp
 	vtfDebugMessenger.hpp
 	vtfDSBMgr.cpp
+    vtfDSBMgrDescriptorBuffer.cpp
     ${descriptor_heap_files}
 	vtfDSBMgr.hpp
+    vtfZTexelBuffer.inl
 	vtfZPipeline.cpp
 	vtfZPipeline.hpp
 	vtfVertexInput.cpp
@@ -106,7 +108,7 @@ set(framework_files
     vtfStructGenerator.hpp
 )
 
-set(framework_libs pdriver driver compiler)
+set(framework_libs pdriver driver compiler frameworkrt)
 
 if(WIN32)
 list(APPEND framework_libs dbghelp)

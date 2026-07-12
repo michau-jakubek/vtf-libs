@@ -295,7 +295,7 @@ ZImage createImageFromFileMetadata	(ZDevice device, ZBuffer imageContentBuffer,
 	const uint32_t		imageWidth	= imageContentBuffer.getParamRef<VkExtent3D>().width;
 	const uint32_t		imageHeight	= imageContentBuffer.getParamRef<VkExtent3D>().height;
 	const VkFormat		imageFormat	= imageContentBuffer.getParam<VkFormat>();
-	const VkDeviceSize	bufferSize	= imageContentBuffer.getParam<VkDeviceSize>();
+	const VkDeviceSize	bufferSize	= imageContentBuffer.getParam<ZDistType<SizeFirst, VkDeviceSize>>();
 	ASSERTMSG(computeBufferSize(imageFormat, imageWidth, imageHeight) == bufferSize,
 			  "Buffer must be created from a image file");
 	return createImage(device, imageFormat, VK_IMAGE_TYPE_2D, imageWidth, imageHeight,
@@ -417,6 +417,7 @@ ZImage createCubeImageAndLoadFromFiles	(ZDevice device, ZCommandPool commandPool
 		else
 #endif
 		{
+			extern VkDeviceSize bufferWriteData(ZBuffer buffer, const uint8_t * src, VkDeviceSize size);
 			bufferWriteData(buffer, reinterpret_cast<add_ptr<uint8_t>>(data), bufferSize);
 		}
 		stbi_image_free(data);

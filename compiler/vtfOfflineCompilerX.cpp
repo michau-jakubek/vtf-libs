@@ -3,6 +3,8 @@
 #include "glslang/SPIRV/GlslangToSpv.h"
 #include "spirv-tools/libspirv.hpp"
 #include "vtfOfflineCompiler.hpp"
+#include "spirv-tools/optimizer.hpp"
+
 #include <vector>
 #include <fstream>
 #include <iostream>
@@ -460,3 +462,85 @@ static add_cptr<TBuiltInResource> getDefaultTBuiltInResource ()
 {
     return &DefaultTBuiltInResource;
 }
+
+/*
+#include <spirv-tools/libspirv.hpp>
+#include <spirv-tools/optimizer.hpp>
+//#include <spirv-tools/ir_loader.hpp>
+//#include <spirv-tools/def_use_manager.hpp>
+
+struct DescriptorInfo {
+    uint32_t id;
+    uint32_t set;
+    uint32_t binding;
+    spv::StorageClass storageClass;
+    spv::Op typeOp;
+};
+
+std::vector<DescriptorInfo> extractDescriptors(const std::vector<uint32_t>& spirv)
+{
+    spvtools::SpirvTools tools(SPV_ENV_VULKAN_1_3);
+    tools.SetMessageConsumer([](spv_message_level_t, const char*, const spv_position_t&, const char* msg) {
+        printf("SPIR-V error: %s\n", msg);
+        });
+
+    // Parsowanie SPIR-V do Module
+    spvtools::opt::IRLoader loader(SPV_ENV_VULKAN_1_3);
+    std::unique_ptr<spvtools::opt::Module> module = loader.Load(spirv.data(), spirv.size());
+
+    spvtools::opt::analysis::DefUseManager defUse(module.get());
+
+    // Mapy dekoracji
+    std::unordered_map<uint32_t, uint32_t> setMap;
+    std::unordered_map<uint32_t, uint32_t> bindingMap;
+
+    // --- 1. Zbieramy dekoracje ---
+    for (auto& inst : module->types_values()) {
+        if (inst.opcode() == SpvOpDecorate) {
+            uint32_t target = inst.GetSingleWordOperand(0);
+            uint32_t deco = inst.GetSingleWordOperand(1);
+
+            if (deco == SpvDecorationDescriptorSet)
+                setMap[target] = inst.GetSingleWordOperand(2);
+
+            if (deco == SpvDecorationBinding)
+                bindingMap[target] = inst.GetSingleWordOperand(2);
+        }
+    }
+
+    std::vector<DescriptorInfo> out;
+
+    // --- 2. Szukamy OpVariable ---
+    for (auto& inst : module->types_values()) {
+        if (inst.opcode() != SpvOpVariable)
+            continue;
+
+        uint32_t id = inst.result_id();
+        SpvStorageClass storage = (SpvStorageClass)inst.GetSingleWordOperand(0);
+
+        if (storage != SpvStorageClassUniform &&
+            storage != SpvStorageClassStorageBuffer &&
+            storage != SpvStorageClassUniformConstant)
+            continue;
+
+        uint32_t typeId = inst.type_id();
+        auto* typeInst = defUse.GetDef(typeId);
+
+        if (typeInst->opcode() == SpvOpTypePointer) {
+            uint32_t pointeeId = typeInst->GetSingleWordOperand(1);
+            auto* pointeeInst = defUse.GetDef(pointeeId);
+
+            DescriptorInfo info{};
+            info.id = id;
+            info.set = setMap[id];
+            info.binding = bindingMap[id];
+            info.storageClass = storage;
+            info.typeOp = pointeeInst->opcode();
+
+            out.push_back(info);
+        }
+    }
+
+    return out;
+}
+*/

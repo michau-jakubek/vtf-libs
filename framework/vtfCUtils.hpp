@@ -428,6 +428,7 @@ struct TriLogicInt
 {
 	TriLogicInt	() : m_value{}, m_hasValue(false) {}
 	TriLogicInt (int value) : m_value(value), m_hasValue(true) {}
+    TriLogicInt (TriLogicInt r0, std::initializer_list<TriLogicInt> rn);
 	// definition of implicit copy assignment operator for 'TriLogicInt'
 	// is deprecated because it has a user - provided copy constructor
 	// TriLogicInt (add_cref<TriLogicInt> other) = default;

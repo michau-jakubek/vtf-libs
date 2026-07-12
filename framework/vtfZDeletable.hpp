@@ -395,8 +395,8 @@ enum ZDistName
 	RequiredDeviceExtensions,	AvailableDeviceExtensions,
 	Width, Height, Depth, ViewMask, PatchControlPoints, SubpassIndex,
 	LayoutIdentifier, PrimitiveRestart,
-	Count, SizeFirst, SizeSecond, SizeThird,
-	SomeZero, SomeOne, SomeTwo, SomeThree,
+	Count, Offset, Stride, SizeFirst, SizeSecond, SizeThird,
+	SomeZero, SomeOne, SomeTwo, SomeThree, Flags, Flags2,
 	VtfVer, ApiVer, VulkanVer, SpirvVer,
 	QueueFamilyIndex, QueueIndex, QueueFlags,
 	CullModeFlags, DepthTestEnable, DepthWriteEnable, StencilTestEnable,
@@ -610,24 +610,45 @@ ZSampler;
 
 struct type_index_with_default : public std::type_index
 {
-    std::size_t size = 0u;
 	type_index_with_default () : std::type_index(typeid(void)) {}
 	type_index_with_default (add_cref<std::type_info> info) : std::type_index(info) {}
 	type_index_with_default (add_cref<std::type_index> index) : std::type_index(index) {}
-	template<class X> static type_index_with_default make () {
+    template<class X> static type_index_with_default make (std::size_t typePad = 0u) {
         type_index_with_default tiwd(typeid(X));
-        tiwd.size = sizeof(X);
+        if constexpr (std::is_void_v<X>) {
+            tiwd.size = 0u;
+            tiwd.pad = 0u;
+        } else {
+            tiwd.size = sizeof(X);
+            tiwd.pad = typePad;
+        }
         return tiwd;
 	}
+    template<class Y> bool is_same () const noexcept {
+        return *this == std::type_index(typeid(Y));
+    }
+    std::size_t typeSize () const noexcept { return size; }
+    std::size_t typePad () const noexcept { return pad; }
+private:
+    std::size_t size = 0u;
+    std::size_t pad = 0u;
 };
 
 void vtfDestroyBuffer(void_cptr, VkDevice, VkBuffer, const VkAllocationCallbacks*);
 typedef ZDeletable<VkBuffer,
 	decltype(&vtfDestroyBuffer), &vtfDestroyBuffer,
 	swizzle_four_params, ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
-	VkBufferCreateInfo, std::vector<ZDeviceMemory>, VkDeviceSize,
+	VkBufferCreateInfo, std::vector<ZDeviceMemory>, ZDistType<SizeFirst, VkDeviceSize>,
+	ZDistType<SizeSecond, VkDeviceSize>, ZDistType<SizeThird, VkDeviceSize>,
 	type_index_with_default, VkExtent3D, VkFormat>
 ZBuffer;
+
+void vtfDestroyBufferView(void_cptr, VkDevice, VkBufferView, const VkAllocationCallbacks*);
+typedef ZDeletable<VkBufferView,
+   decltype(&vtfDestroyBufferView), &vtfDestroyBufferView,
+   swizzle_four_params, ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
+   VkBufferViewCreateInfo, ZBuffer>
+ZBufferView;
 
 void vtfDestroyDescriptorPool(void_cptr, VkDevice, VkDescriptorPool, const VkAllocationCallbacks*);
 typedef ZDeletable<VkDescriptorPool,
@@ -692,6 +713,23 @@ typedef ZDeletable<VkQueryPool,
 	swizzle_four_params, ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
 	uint32_t>
 ZQueryPool;
+
+#if DESCRIPTOR_HEAP_AVAILABLE
+void freeHeapMappings(add_ptr<struct ZDescriptorHeapMappings>);
+struct ZDescriptorHeapMappings : public
+	ZDeletable<add_ptr<ZDescriptorHeapMappings>,
+	decltype(&freeHeapMappings), &freeHeapMappings,
+	swizzle_one_param, ZDeletableBase,
+	std::vector<VkDescriptorSetAndBindingMappingEXT>,
+	VkDescriptorMappingSourceEXT, uint32_t /*descriptorSet*/,
+	VkDeviceSize /*baseOffset*/>
+{
+	ZDescriptorHeapMappings(VkDescriptorMappingSourceEXT source, uint32_t descriptorSet, VkDeviceSize baseOffset);
+	add_cref<VkDescriptorSetAndBindingMappingEXT> operator[](uint32_t) const;
+	add_cptr<VkDescriptorSetAndBindingMappingEXT> getMappings() const;
+	std::size_t getMappingCount() const;
+};
+#endif
 
 #endif // __VTF_ZDELETABLE_HPP_INCLUDED__
  

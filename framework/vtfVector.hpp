@@ -390,6 +390,11 @@ public:
 		return res;
 	}
 
+    add_ptr<T> begin() { return &data[0]; }
+    add_ptr<T> end()   { return &data[N]; }
+    add_cptr<T> begin() const { return &data[0]; }
+    add_cptr<T> end()   const { return &data[N]; }
+
 	static VecX fromText (add_cref<std::string> text, add_cref<VecX> def,
 						  add_ref<std::array<bool, N>> status, add_ptr<bool> all = nullptr)
 	{

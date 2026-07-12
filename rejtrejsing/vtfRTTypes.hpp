@@ -12,7 +12,7 @@
 namespace vtf
 {
 
-using ZShaderStageRayTracingFlags = Flags<VkShaderStageFlags, VkShaderStageFlagBits>;
+using ZShaderStageRayTracingFlags = ZShaderStageFlags;
 
 struct ZAccelerationStructureGeometry : VkAccelerationStructureGeometryKHR
 {
@@ -94,7 +94,7 @@ typedef ZDeletable<VkMicromapEXT,
 	VkMicromapUsageEXT // usage counts (count / subdivisionLevel / format)
 > ZOpacityMicromap;
 
-void onEnablingRayTracingFeatures(add_ref<DeviceCaps> caps);
+void onEnablingRayTracingFeatures(add_ref<DeviceCaps> caps, uint32_t vk_api_version = VK_API_VERSION_1_2);
 // Enables VK_EXT_opacity_micromap on top of the ray-tracing features above.
 void onEnablingOpacityMicromapFeatures(add_ref<DeviceCaps> caps);
 

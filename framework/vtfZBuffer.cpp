@@ -64,7 +64,7 @@ static ZBuffer	createBuffer (ZDevice					device,
 			VKASSERT(VTF_CALL_CHECK(di.vkBindBufferMemory, *device, handle, *alloc, 0u));
 	}
 
-	return ZBuffer::create(handle, device, callbacks, bufferInfo, allocations, size, type, extent, format);
+	return ZBuffer::create(handle, device, callbacks, bufferInfo, allocations, size, 0u, 0u, type, extent, format);
 }
 
 ZDeviceMemory bufferGetMemory (ZBuffer buffer, uint32_t index)
@@ -125,26 +125,28 @@ void bufferBindMemory (ZBuffer buffer, ZQueue sparseQueue)
 ZBuffer	createTypedBuffer (ZDevice device, type_index_with_default type, VkDeviceSize size,
 						   ZBufferUsageFlags usage, ZMemoryPropertyFlags properties, ZBufferCreateFlags flags)
 {
-	return createBuffer(device, size, type, VK_FORMAT_UNDEFINED, {}, usage, flags, properties);
+    return createBuffer(device, size, type, VK_FORMAT_UNDEFINED, {/*extent*/}, usage, flags, properties);
 }
 
 ZBuffer	createBuffer (ZDevice device, VkDeviceSize size,
 					ZBufferUsageFlags usage, ZMemoryPropertyFlags properties, ZBufferCreateFlags flags)
 {
-	return createBuffer(device, size, type_index_with_default(), VK_FORMAT_UNDEFINED, {}, usage, flags, properties);
+    const auto extent = makeExtent3D((uint32_t)size, 1u);
+    return createBuffer(device, size, type_index_with_default(), VK_FORMAT_UNDEFINED, extent, usage, flags, properties);
 }
 
 ZBuffer createBuffer (ZDevice device, VkFormat format, uint32_t elements,
 					ZBufferUsageFlags usage, ZMemoryPropertyFlags properties, ZBufferCreateFlags flags)
 {
+    const auto extent = makeExtent3D(elements, formatGetInfo(format).pixelByteSize);
 	const VkDeviceSize bufferSize = make_unsigned(computePixelByteSize(format)) * elements;
-	return createBuffer(device, bufferSize, type_index_with_default::make<VkFormat>(), format, { elements, 0u, 0u }, usage, flags, properties);
+    return createBuffer(device, bufferSize, type_index_with_default::make<VkFormat>(), format, extent, usage, flags, properties);
 }
 
 ZBuffer createIndexBuffer (ZDevice device, uint32_t indexCount, VkIndexType indexType)
 {
 	uint32_t width = 0u;
-	type_index_with_default type;
+    type_index_with_default type;
 	if (indexType == VK_INDEX_TYPE_UINT32)
 	{
 		width = uint32_t(sizeof(uint32_t));
@@ -156,7 +158,7 @@ ZBuffer createIndexBuffer (ZDevice device, uint32_t indexCount, VkIndexType inde
 		type = type_index_with_default::make<uint16_t>();
 	}
 	ASSERTMSG(width, "Unknown index type");
-	return createBuffer(device, (indexCount * width), type, VK_FORMAT_UNDEFINED, { indexCount, 0u, 0u },
+    return createBuffer(device, (indexCount * width), type, VK_FORMAT_UNDEFINED, { indexCount, width, 0u },
 						VK_BUFFER_USAGE_INDEX_BUFFER_BIT, ZBufferCreateFlags(), ZMemoryPropertyHostFlags);
 }
 
@@ -177,6 +179,52 @@ ZBuffer createBuffer (ZImage image, ZBufferUsageFlags usage, ZMemoryPropertyFlag
 						usage, flags, properties);
 }
 
+ZBufferView createBufferView (
+    ZBuffer         buffer,
+    VkDeviceSize    offset,
+    VkDeviceSize    range,
+    VkBufferViewCreateFlags flags,
+    VkFormat        format)
+{
+    ASSERTMSG(buffer.has_handle(), "Source buffer must have a handle");
+    const VkFormat      usedFormat = VK_FORMAT_UNDEFINED != format ? format : buffer.getParam<VkFormat>();
+    ASSERTMSG(usedFormat != VK_FORMAT_UNDEFINED, "Format must be defined");
+	const VkDeviceSize  bufferSize = bufferGetSize(buffer);
+	/* TODO
+	const VkDeviceSize align = deviceGetPhysicalLimits(device).minTexelBufferOffsetAlignment;
+	ASSERTMSG(offset % align == 0, "Offset must be a multiplication of minTexelBufferOffsetAlignment");
+	*/
+	ASSERTMSG(offset <= bufferSize, "Offset ", offset, " must be less or equal bufferSize ", bufferSize);
+    range = (range == VK_WHOLE_SIZE || range > bufferSize) ? (bufferSize - offset) : range;
+
+	/* TODO
+	const uint32_t pixelByteSize = formatGetInfo(format).pixelByteSize;
+	ASSERTMSG(range >= pixelByteSize && (range % pixelByteSize == 0),
+		"Range ", range, " must be multiplication of pixel size ", pixelByteSize);
+	*/
+
+    VkAllocationCallbacksPtr        callbacks   = buffer.getParam<VkAllocationCallbacksPtr>();
+    ZDevice                         device      = buffer.getParam<ZDevice>();
+    add_cref<ZDeviceInterface>      di          = device.getInterface();
+    ZBufferView                     view        (VK_NULL_HANDLE, device, callbacks, {}, buffer);
+
+    add_ref<VkBufferViewCreateInfo> info = view.getParamRef<VkBufferViewCreateInfo>();
+    info.sType  = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO;
+    info.flags  = flags;
+    info.buffer = *buffer;
+    info.format = usedFormat;
+    info.offset = offset;
+	/* TODO Collision info.range  = range;
+	Validation Error: [ VUID-VkBufferViewCreateInfo-range-00929 ] | MessageID = 0x27a8fd7e
+	vkCreateBufferView(): pCreateInfo->range (32) does not equal VK_WHOLE_SIZE, so it must
+	be a multiple of the texel block size (12) of VK_FORMAT_R32G32B32_UINT.
+	*/
+	info.range = range;
+    VKASSERTMSG(VTF_CALL_CHECK(di.vkCreateBufferView,
+                               *device, &info, callbacks, view.setter()), "Failed to create buffer view");
+    return view;
+}
+
 ZBuffer bufferDuplicate (ZBuffer buffer)
 {
 	add_cref<std::vector<ZDeviceMemory>>	ms		= buffer.getParamRef<std::vector<ZDeviceMemory>>();
@@ -184,7 +232,7 @@ ZBuffer bufferDuplicate (ZBuffer buffer)
 	ASSERTMSG(mc == 1u, "Duplicate of sparse buffers not implemented yet");
 
 	add_cref<VkBufferCreateInfo>			cinfo	= buffer.getParamRef<VkBufferCreateInfo>();
-	VkMemoryPropertyFlags					mprop	= ms.at(0).getParam<VkMemoryPropertyFlags>();
+    VkMemoryPropertyFlags					mprop	= ms.at(0).getParam<VkMemoryPropertyFlags>();
 
 	return createBuffer(buffer.getParam<ZDevice>(),
 						cinfo.size,
@@ -196,24 +244,26 @@ ZBuffer bufferDuplicate (ZBuffer buffer)
 						ZMemoryPropertyFlags::fromFlags(mprop));
 }
 
-void bufferWriteData (ZBuffer buffer, add_cptr<uint8_t> src, add_cref<VkBufferCopy> copy, bool flush)
+VkDeviceSize bufferWriteData (ZBuffer buffer, add_cptr<uint8_t> src, add_cref<VkBufferCopy> copy, bool flush)
 {
 	ZDevice					device = buffer.getParam<ZDevice>();
 	add_cref<ZDeviceInterface> di = device.getInterface();
 	ZDeviceMemory			memory = bufferGetMemory(buffer, 0);
 	VkMemoryPropertyFlags	props = memory.getParam<VkMemoryPropertyFlags>();
-	const VkDeviceSize		bufferSize = buffer.getParam<VkDeviceSize>();
+	const VkDeviceSize		bufferSize = bufferGetSize(buffer);
 
-	ASSERTION(copy.size > 0);
-	ASSERTION(copy.dstOffset < bufferSize);
-	ASSERTION((copy.dstOffset + copy.size) <= bufferSize);
+	ASSERTMSG(copy.size > 0, copy.size);
+	ASSERTMSG(copy.dstOffset < bufferSize, copy.dstOffset, " < ", bufferSize);
+	ASSERTMSG((copy.dstOffset + copy.size) <= bufferSize,
+		copy.dstOffset, " + ", copy.size, " <= ", bufferSize);
 
 	uint8_t* dst = nullptr;
 	VKASSERT(VTF_CALL_CHECK(di.vkMapMemory,
 		*device, *memory, copy.dstOffset, copy.size, (VkMemoryMapFlags)0, reinterpret_cast<void**>(&dst)));
 	ASSERTION(dst != nullptr);
 
-	std::copy(src + copy.srcOffset, src + copy.srcOffset + copy.size, dst);
+    uint8_t* dstEnd = std::copy(src + copy.srcOffset, src + copy.srcOffset + copy.size, dst);
+    const VkDeviceSize result = make_unsigned(dstEnd - dst);
 
 	if (flush && ((props & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
 	{
@@ -226,44 +276,85 @@ void bufferWriteData (ZBuffer buffer, add_cptr<uint8_t> src, add_cref<VkBufferCo
 	}
 
 	VTF_CALL_CHECK(di.vkUnmapMemory, *device, *memory);
+    return result;
 }
 
-VkDeviceSize bufferWriteData (
-	ZBuffer			buffer,
-	const uint8_t*	src,
-	std::size_t		elementSize,	// in bytes
-	std::size_t		srcElementCount,// in elements
-	uint32_t		dstIndex,		// in elements
-	uint32_t		srcIndex,		// in elements
-	uint32_t		count)			// in elements
+VkDeviceSize    bufferWriteData (
+    ZBuffer             buffer,
+    add_cptr<uint8_t>   src,
+    std::size_t         srcIndex,
+    std::size_t         dstIndex,
+    std::size_t         elementSize,
+    std::size_t         srcElementCount,
+    std::size_t         elementsToCopy,
+    VkDeviceSize        bufferOffset,
+    VkDeviceSize        suggestedBufferSize)
 {
-	const VkDeviceSize cpySize = count * elementSize;
+	const VkDeviceSize allSize = bufferGetSize(buffer);
+	const VkDeviceSize cpySize = elementsToCopy * elementSize;
 	const VkDeviceSize srcSize = srcElementCount * elementSize;
-	const VkDeviceSize dstSize = buffer.getParam<VkDeviceSize>();
 
-	VkDeviceSize dstOffset = dstIndex * elementSize;
-	VkDeviceSize writeSize = dstOffset < dstSize ? dstSize - dstOffset : 0u;
+	const VkDeviceSize limit = suggestedBufferSize ? (bufferOffset + suggestedBufferSize) : allSize;
 
-	VkDeviceSize srcOffset = srcIndex * elementSize;
-	VkDeviceSize readSize = srcOffset < srcSize ? srcSize - srcOffset : 0u;
+	const VkDeviceSize dstOffset = bufferOffset + dstIndex * elementSize;
+	const VkDeviceSize writeSize = (dstOffset < limit) ? (limit - dstOffset) : 0u;
 
-	if (const VkDeviceSize size = std::min(cpySize, std::min(readSize, writeSize)); size > 0u)
+	const VkDeviceSize srcOffset = srcIndex * elementSize;
+	const VkDeviceSize readSize = srcOffset < srcSize ? srcSize - srcOffset : 0u;
+
+	const VkDeviceSize actualSize = std::min(cpySize, std::min(readSize, writeSize));
+	if (actualSize)
 	{
 		VkBufferCopy copy{};
 		copy.srcOffset	= srcOffset;
 		copy.dstOffset	= dstOffset;
-		copy.size		= size;
-		bufferWriteData(buffer, src, copy, true);
+        copy.size		= actualSize;
 
-		return size;
+        const bool forceFlush = true;
+        return bufferWriteData(buffer, src, copy, forceFlush);
 	}
 
-	return 0u;
+    return actualSize;
+}
+
+VkDeviceSize    bufferReadData (
+    ZBuffer             buffer,
+    add_ptr<uint8_t>    dst,
+    std::size_t         dstIndex,
+    std::size_t         srcIndex,
+    std::size_t         elementSize,
+    std::size_t         dstElementCount,
+    std::size_t         elementsToCopy,
+    VkDeviceSize        bufferOffset,
+    VkDeviceSize        suggestedBufferSize)
+{
+    const VkDeviceSize cpySize = elementsToCopy * elementSize;
+	const VkDeviceSize srcSize = bufferGetSize(buffer);
+    const VkDeviceSize dstSize = dstElementCount * elementSize;
+
+    const VkDeviceSize srcOffset = bufferOffset + srcIndex * elementSize;
+    const VkDeviceSize readSize = srcOffset < srcSize ? srcSize - srcOffset : 0u;
+
+    const VkDeviceSize dstOffset = dstIndex * elementSize;
+    const VkDeviceSize writeSize = dstOffset < dstSize ? dstSize - dstOffset : 0u;
+
+    const VkDeviceSize actualSize = std::min(cpySize, std::min(writeSize, readSize));
+    if (actualSize)
+    {
+        VkBufferCopy copy{};
+        copy.srcOffset	= srcOffset;
+        copy.dstOffset	= dstOffset;
+        copy.size		= actualSize;
+
+        return bufferReadData(buffer, dst, copy, suggestedBufferSize);
+    }
+
+    return actualSize;
 }
 
 VkDeviceSize bufferWriteData (ZBuffer buffer, const uint8_t * src, VkDeviceSize size)
 {
-	const VkDeviceSize              bufferSize = buffer.getParam<VkDeviceSize>();
+	const VkDeviceSize bufferSize = bufferGetSize(buffer);
 
 	if (VK_WHOLE_SIZE == size || bufferSize < size)
 		size = bufferSize;
@@ -273,7 +364,7 @@ VkDeviceSize bufferWriteData (ZBuffer buffer, const uint8_t * src, VkDeviceSize 
 	copy.dstOffset = 0;
 	copy.size = size;
 
-	bufferWriteData(buffer, src, copy);
+	bufferWriteData(buffer, src, copy, true);
 
 	return size;
 }
@@ -315,7 +406,7 @@ ZBuffer createBufferAndLoadFromImageFile (ZDevice device, add_cref<std::string> 
 
 VkDeviceSize bufferReadData (ZBuffer buffer, uint8_t* dst, VkDeviceSize size)
 {
-	const VkDeviceSize		bufferSize	= buffer.getParam<VkDeviceSize>();
+	const VkDeviceSize bufferSize = bufferGetSize(buffer);
 
 	if (VK_WHOLE_SIZE == size || bufferSize < size)
 		size = bufferSize;
@@ -328,15 +419,17 @@ VkDeviceSize bufferReadData (ZBuffer buffer, uint8_t* dst, VkDeviceSize size)
 	return bufferReadData(buffer, dst, copy);
 }
 
-VkDeviceSize bufferReadData (ZBuffer buffer, uint8_t* dst, const VkBufferCopy& copy)
+VkDeviceSize bufferReadData (ZBuffer buffer, uint8_t* dst, const VkBufferCopy& copy, VkDeviceSize suggestedBufferSize)
 {
 	if (copy.size == 0u) return copy.size;
 
-	ZDeviceMemory			memory		= bufferGetMemory(buffer, 0);
-	VkMemoryPropertyFlags	props		= memory.getParam<VkMemoryPropertyFlags>();
-	ZDevice					device		= buffer.getParam<ZDevice>();
-	add_cref<ZDeviceInterface> di		= device.getInterface();
-	const VkDeviceSize		bufferSize	= buffer.getParam<VkDeviceSize>();
+    ZDeviceMemory			memory          = bufferGetMemory(buffer, 0);
+    VkMemoryPropertyFlags	props           = memory.getParam<VkMemoryPropertyFlags>();
+    ZDevice					device          = buffer.getParam<ZDevice>();
+    add_cref<ZDeviceInterface> di           = device.getInterface();
+    const VkDeviceSize		bufferFullSize	= bufferGetSize(buffer);
+    const VkDeviceSize      bufferSize      = (suggestedBufferSize && suggestedBufferSize <= bufferFullSize)
+                                                ? suggestedBufferSize : bufferFullSize;
 
 	ASSERTMSG(copy.srcOffset < bufferSize, "Too long data requested to copy from buffer");
 	ASSERTMSG((copy.srcOffset + copy.size) <= bufferSize, "Too long data requested to copy from buffer");
@@ -350,15 +443,15 @@ VkDeviceSize bufferReadData (ZBuffer buffer, uint8_t* dst, const VkBufferCopy& c
 		VkMappedMemoryRange	range{};
 		range.sType		= VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
 		range.memory	= *memory;
-		range.offset	= copy.srcOffset;
+        range.offset	= 0u;
 		range.size		= copy.size;
         VKASSERT(VTF_CALL_CHECK(di.vkInvalidateMappedMemoryRanges, *device, 1u, &range));
 	}
 
-	std::copy(src, std::next(src, make_signed(copy.size)), dst);
+    std::copy(src, std::next(src, make_signed(copy.size)), std::next(dst, make_signed(copy.dstOffset)));
 	VTF_CALL_CHECK(di.vkUnmapMemory, *device, *memory);
 
-	return static_cast<uint32_t>(copy.size);
+    return copy.size;
 }
 
 void bufferFlush (ZBuffer buffer)
@@ -369,7 +462,7 @@ void bufferFlush (ZBuffer buffer)
 	VkMemoryPropertyFlags	props		= memory.getParam<VkMemoryPropertyFlags>();
 	if (!(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT & props))
 	{
-		const VkDeviceSize	bufferSize	= buffer.getParam<VkDeviceSize>();
+		const VkDeviceSize	bufferSize	= bufferGetSize(buffer);
 
 		VkMappedMemoryRange	range{};
 		range.sType		= VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
@@ -389,7 +482,7 @@ void bufferFlush (ZBuffer buffer)
 
 VkDeviceSize bufferGetSize (ZBuffer buffer)
 {
-	return buffer.getParam<VkDeviceSize>();
+	return buffer.getParam<ZDistType<SizeFirst, VkDeviceSize>>();
 }
 
 VkDeviceAddress	bufferGetAddress (ZBuffer buffer, uint32_t hintAssertBinding, VkDescriptorType hintAssertDescriptorType)

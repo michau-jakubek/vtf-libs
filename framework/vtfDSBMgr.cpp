@@ -101,11 +101,13 @@ bool descriptorTypeOnList (const VkDescriptorType type, std::initializer_list<Vk
 	return list.end() != std::find(list.begin(), list.end(), type);
 }
 
-uint32_t DescriptorSetBindingManager::addBinding_ (uint32_t suggestedBinding,
-	std::type_index index, ZBuffer buffer, ZImageView view, ZSampler sampler,
+uint32_t DescriptorSetBindingManager::addBinding_ (
+    uint32_t suggestedBinding, std::type_index index,
+    add_cref<std::vector<ZBuffer>> buffers, add_cref<std::vector<ZBufferView>> bviews,
+    ZImageView view, ZSampler sampler,
 	VkDescriptorType type, bool isNull, VkShaderStageFlags stageFlags, VkDescriptorBindingFlags bindingFlags,
 	VkImageLayout imageLayout, std::initializer_list<VkDescriptorType> mutableTypes,
-	uint32_t descriptorCount, uint32_t stride)
+    uint32_t descriptorCount, uint32_t stride, bool isArray)
 {
 	if (VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT == type)
 	{
@@ -124,12 +126,33 @@ uint32_t DescriptorSetBindingManager::addBinding_ (uint32_t suggestedBinding,
 	b.isNull				= isNull;
 	b.imageLayout			= imageLayout;
 	b.bindingFlags			= bindingFlags;
+    b.isArray               = isArray;
 	ASSERTMSG(VK_DESCRIPTOR_TYPE_MUTABLE_EXT != type || mutableTypes.size(),
 				"If VK_DESCRIPTOR_TYPE_MUTABLE_EXT then mutableTypes must not be empty");
 	vector_from_initializer_unique_list(mutableTypes, b.mutableTypes);
-	b.mutableIndex			= INVALID_UINT32;
-	b.stride	= stride;
-	b.buffer	= buffer;
+
+    b.mutableIndex			= INVALID_UINT32;
+
+    if (descriptorTypeOnList(type, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER }))
+    {
+        b.stride = stride;
+        const auto resCount = data_count(buffers);
+        b.resourceIndex = data_count(m_buffers);
+        if (b.stride) {
+            ASSERTMSG(resCount == 1, descriptorTypeToString(type),
+                      ": If stride is ", b.stride, " then resCount (", resCount, ") must be 1");
+            b.resourceCount = 1u;
+        }
+        else b.resourceCount = resCount;
+        m_buffers.insert(m_buffers.end(), buffers.begin(), buffers.end());
+    }
+    if (descriptorTypeOnList(type, { VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER }))
+    {
+        b.resourceCount = data_count(bviews);
+        b.resourceIndex = data_count(m_bufferViews);
+        m_bufferViews.insert(m_bufferViews.end(), bviews.begin(), bviews.end());
+    }
+
 	b.view		= view;
 	b.sampler	= sampler;
 	m_extbindings.emplace_back(b);
@@ -149,30 +172,90 @@ uint32_t DescriptorSetBindingManager::addBinding (
 {
 	ASSERTMSG(buffer.has_handle(), "Buffer must have a handle");
 	auto index = std::type_index(typeid(typename add_extent<ZBuffer>::type));
-	return addBinding_(suggestedBinding, index, buffer, {/*view*/}, {/*sampler*/},
+    return addBinding_(suggestedBinding, index, {buffer},
+                       {/*bufferViews*/}, {/*view*/}, {/*sampler*/},
 						type, false, stageFlags, bindingFlags);
+}
+
+uint32_t DescriptorSetBindingManager::addBinding (
+    ZBufferView view, VkDescriptorType type,
+    VkShaderStageFlags stageFlags, VkDescriptorBindingFlags bindingFlags)
+{
+    return addBinding(INVALID_UINT32, view, type, stageFlags, bindingFlags);
+}
+
+uint32_t DescriptorSetBindingManager::addBinding (
+    uint32_t suggestedBinding, ZBufferView view, VkDescriptorType type,
+    VkShaderStageFlags stageFlags, VkDescriptorBindingFlags bindingFlags)
+{
+    ASSERTMSG(view.has_handle(), "BufferView must have a handle");
+    auto index = std::type_index(typeid(typename add_extent<ZBufferView>::type));
+    return addBinding_(suggestedBinding, index, {/*buffers*/},
+                       {view}, {/*view*/}, {/*sampler*/},
+                       type, false, stageFlags, bindingFlags);
+}
+
+uint32_t DescriptorSetBindingManager::addArrayBinding (
+    add_cref<std::vector<ZBuffer>> buffers, VkDescriptorType type,
+    VkShaderStageFlags stageFlags, VkDescriptorBindingFlags bindingFlags)
+{
+    const uint32_t elemCount = data_count(buffers);
+    ASSERTMSG(elemCount != 0u, "Buffers must not be empty");
+    std::for_each(buffers.begin(), buffers.end(), [](auto buffer) {
+        ASSERTMSG(buffer.has_handle(), "All buffers must have a handle"); });
+    const uint32_t stride = 0u;
+    auto index = std::type_index(typeid(typename add_extent<ZBuffer>::type));
+    return addBinding_ (INVALID_UINT32, index, buffers, {/*bufferViews*/}, {/*view*/ }, {/*sampler*/ },
+                       type, false, stageFlags, bindingFlags, VK_IMAGE_LAYOUT_UNDEFINED,
+                       {/*mutableTypes*/},	elemCount, stride, true);
+}
+
+uint32_t DescriptorSetBindingManager::addArrayBinding (
+    add_cref<std::vector<ZBufferView>> bufferViews, VkDescriptorType type,
+    VkShaderStageFlags stageFlags, VkDescriptorBindingFlags bindingFlags)
+{
+    const uint32_t elemCount = data_count(bufferViews);
+    ASSERTMSG(elemCount != 0u, "Buffers must not be empty");
+    std::for_each(bufferViews.begin(), bufferViews.end(), [](auto buffer) {
+        ASSERTMSG(buffer.has_handle(), "All buffers must have a handle"); });
+    const uint32_t stride = 0u;
+    const bool isNull = false;
+    const bool isArray = true;
+    auto index = std::type_index(typeid(typename add_extent<ZBuffer>::type));
+    return addBinding_ (INVALID_UINT32, index, {/*buffers*/}, {bufferViews}, {/*view*/ }, {/*sampler*/ },
+                       type, isNull, stageFlags, bindingFlags, VK_IMAGE_LAYOUT_UNDEFINED,
+                       {/*mutableTypes*/},	elemCount, stride, isArray);
 }
 
 uint32_t DescriptorSetBindingManager::addArrayBinding(
 	ZBuffer buffer, VkDescriptorType type, uint32_t elemCount, uint32_t stride,
 	VkShaderStageFlags stageFlags, VkDescriptorBindingFlags bindingFlags)
 {
-	const auto minStorageBufferOffsetAlignment =
-		deviceGetPhysicalLimits(buffer.getParam<ZDevice>()).minStorageBufferOffsetAlignment;
+    ASSERTMSG(descriptorTypeOnList(type, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER }),
+              descriptorTypeToString(type), " not supported in ", __func__, "()");
+    const auto minBufferOffsetAlignment = type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+        ? deviceGetPhysicalLimits(buffer.getParam<ZDevice>()).minStorageBufferOffsetAlignment
+        : deviceGetPhysicalLimits(buffer.getParam<ZDevice>()).minUniformBufferOffsetAlignment;
 
+    ASSERTMSG(elemCount, "elemCount must be greater thn 0");
 	ASSERTMSG(buffer.has_handle(), "Buffer must have a handle");
-	ASSERTMSG(stride && ((stride % minStorageBufferOffsetAlignment) == 0u),
+
+    const VkDeviceSize bufferSize = bufferGetSize(buffer);
+    if (stride == 0u) { stride = uint32_t(bufferSize / elemCount); }
+
+    ASSERTMSG(stride && ((stride % minBufferOffsetAlignment) == 0u),
 		"Stride (", stride, ") is not multiplication of "
-		"minStorageBufferOffsetAlignment (", minStorageBufferOffsetAlignment, ")");
+        "minStorageBufferOffsetAlignment (", minBufferOffsetAlignment, ")");
+
 	const VkDeviceSize requiredSize = elemCount * stride;
-	const VkDeviceSize bufferSize = bufferGetSize(buffer);
 	ASSERTMSG(bufferSize >= requiredSize, "Insufficient buffer memory: "
 		"bufferSize (", bufferSize, ") < elemCount(", elemCount, ") * stride (", stride, ") "
 		" = ", requiredSize);
+
 	auto index = std::type_index(typeid(typename add_extent<ZBuffer>::type));
-	return addBinding_(INVALID_UINT32, index, buffer, {/*view*/ }, {/*sampler*/ },
-						type, false, stageFlags, bindingFlags, VK_IMAGE_LAYOUT_UNDEFINED, {},
-						elemCount, stride);
+    return addBinding_ (INVALID_UINT32, index, {buffer}, {/*bufferViews*/}, {/*view*/ }, {/*sampler*/ },
+                        type, false, stageFlags, bindingFlags, VK_IMAGE_LAYOUT_UNDEFINED,
+                        {/*mutableTypes*/},	elemCount, stride, true);
 }
 
 uint32_t DescriptorSetBindingManager::addBinding (
@@ -188,7 +271,7 @@ uint32_t DescriptorSetBindingManager::addBinding (
 {
 	ASSERTMSG(view.has_handle(), "View must have a handle");
 	auto index = std::type_index(typeid(typename add_extent<ZImageView>::type));
-	return addBinding_(suggestedBinding, index, {/*buffer*/}, view, {/*sampler*/},
+    return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*bufferViews*/}, view, {/*sampler*/},
 						type, false, stageFlags, bindingFlags, imageLayout);
 }
 
@@ -203,7 +286,7 @@ uint32_t DescriptorSetBindingManager::addBinding (uint32_t suggestedBinding,
 {
 	ASSERTMSG(sampler.has_handle(), "Sampler must have a handle");
 	auto index = std::type_index(typeid(typename add_extent<ZSampler>::type));
-	return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*view*/}, sampler,
+    return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*bufferViews*/}, {/*view*/}, sampler,
 						VK_DESCRIPTOR_TYPE_SAMPLER, false, stageFlags, bindingFlags);
 }
 
@@ -220,7 +303,7 @@ uint32_t DescriptorSetBindingManager::addBinding (
 {
 	ASSERTMSG(view.has_handle() && sampler.has_handle(), "Both view and sampler must have a handle");
 	auto index = std::type_index(typeid(typename add_extent<std::pair<ZImageView, ZSampler>>::type));
-	return addBinding_(suggestedBinding, index, {/*buffer*/}, view, sampler,
+    return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*bufferViews*/}, view, sampler,
 						VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, false, stageFlags, bindingFlags, imageLayout);
 }
 
@@ -236,7 +319,7 @@ uint32_t DescriptorSetBindingManager::addBinding (uint32_t suggestedBinding,
 	std::initializer_list<VkDescriptorType> mutableTypes, VkDescriptorBindingFlags bindingFlags)
 {
 	auto index = std::type_index(typeid(typename add_extent<VkDescriptorType>::type));
-	return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*view*/}, {/*sampler*/},
+    return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*bufferViews*/}, {/*view*/}, {/*sampler*/},
 						type, false, stageFlags, bindingFlags, imageLayout, mutableTypes);
 }
 
@@ -252,7 +335,7 @@ uint32_t DescriptorSetBindingManager::addBinding (
 	VkShaderStageFlags stageFlags, VkDescriptorBindingFlags bindingFlags)
 {
 	auto index = std::type_index(typeid(typename add_extent<VkDescriptorType>::type));
-	return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*view*/}, {/*sampler*/},
+    return addBinding_(suggestedBinding, index, {/*buffer*/}, {/*bufferViews*/}, {/*view*/}, {/*sampler*/},
 						type, true, stageFlags, bindingFlags);
 }
 
@@ -401,16 +484,37 @@ ZDescriptorSetLayout DescriptorSetBindingManager::createDescriptorSetLayout (
 }
 
 void DescriptorSetBindingManager::updateDescriptorSet (
-	ZDescriptorSet ds, uint32_t binding, ZBuffer buffer,
+    ZDescriptorSet ds, uint32_t binding, ZBuffer buffer,
+    std::optional<VkDescriptorType> mutableVariant)
+{
+    std::vector<ZBuffer> buffers { buffer };
+    updateDescriptorSet(ds, binding, span::make_span(buffers), mutableVariant);
+}
+
+void DescriptorSetBindingManager::updateDescriptorSet (
+    ZDescriptorSet ds, uint32_t binding,
+    const span::span<ZBuffer> buffers,
 	std::optional<VkDescriptorType> mutableVariant)
 {
+    if (buffers.empty()) return;
+
 	add_ref<ExtBinding> b = verifyGetExtBinding(binding);
-	ASSERTMSG(VK_DESCRIPTOR_TYPE_MUTABLE_EXT != b.descriptorType
-		? descriptorTypeOnList(b.descriptorType, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER })
-		: (descriptorTypeOnVector(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, b.mutableTypes)
-			|| descriptorTypeOnVector(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, b.mutableTypes)), "???");
-	ASSERTMSG(buffer.has_handle(), "Buffer must have a handle");
-	ASSERTMSG(false == bool(mutableVariant) || descriptorTypeOnVector(*mutableVariant, b.mutableTypes), "???");
+    if (VK_DESCRIPTOR_TYPE_MUTABLE_EXT == b.descriptorType)
+    {
+        ASSERTMSG(buffers.size() == 1u,
+            __func__, "() for more (", buffers.size(), ") than one MUTABLE_EXT "
+                  "descriptors (buffers) not implemented yet.");
+        ASSERTMSG(descriptorTypeOnVector(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, b.mutableTypes)
+            || descriptorTypeOnVector(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, b.mutableTypes), "???");
+        ASSERTMSG(mutableVariant.has_value(), "mutableVariant must have a value");
+    }
+    else
+    {
+        ASSERTMSG(descriptorTypeOnList(
+            b.descriptorType, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER }),
+                  "Cannot update ", descriptorTypeToString(b.descriptorType),
+                  " with ZBuffer at binding ", binding);
+    }
 
 	std::vector<VkDescriptorBufferInfo>	bufferInfos(b.descriptorCount);
 
@@ -422,26 +526,46 @@ void DescriptorSetBindingManager::updateDescriptorSet (
 	writeParams.descriptorType	= b.descriptorType;
 	writeParams.pBufferInfo		= bufferInfos.data();
 
+    /* TODO: missing immutable descriptors
 	if (VK_DESCRIPTOR_TYPE_MUTABLE_EXT == b.descriptorType)
 	{
-		b.buffer = buffer;
+        b.buffers[0] = buffers[0];
 		ASSERTMSG(mutableVariant, "For VK_DESCRIPTOR_TYPE_MUTABLE_EXT mutableVariant must not be empty");
 		b.mutableIndex = index_of(b.mutableTypes, *mutableVariant);
 		writeParams.descriptorType = *mutableVariant;
 	}
+    */
 
-	VkDeviceSize arrayElementSize = b.descriptorCount == 1u ? bufferGetSize(buffer) : b.stride;
+    if (b.stride)
+    {
+        ASSERTMSG(buffers.size() > 0u, "Missing buffer at binding ", binding);
 
-	for (uint32_t arrayElement = 0u; arrayElement < b.descriptorCount; ++arrayElement)
-	{
-		bufferInfos[arrayElement].buffer = b.isNull ? VK_NULL_HANDLE : *buffer;
-		bufferInfos[arrayElement].offset = b.isNull ? 0u : (arrayElement * arrayElementSize);
-		bufferInfos[arrayElement].range  = b.isNull ? 0u : arrayElementSize;
-		if (b.descriptorCount > 1u && arrayElement == (b.descriptorCount - 1u) && (false == b.isNull))
-		{
-			bufferInfos[arrayElement].range += (bufferGetSize(buffer) % b.stride);
-		}
-	}
+        const VkDeviceSize arrayElementSize = b.stride;
+
+        for (uint32_t arrayElement = 0u; arrayElement < b.descriptorCount; ++arrayElement)
+        {
+            bufferInfos[arrayElement].buffer = b.isNull ? VK_NULL_HANDLE : *buffers[0];
+            bufferInfos[arrayElement].offset = b.isNull ? 0u : (arrayElement * arrayElementSize);
+            bufferInfos[arrayElement].range  = b.isNull ? 0u : arrayElementSize;
+            if (b.descriptorCount > 1u && arrayElement == (b.descriptorCount - 1u) && (false == b.isNull))
+            {
+                bufferInfos[arrayElement].range += (bufferGetSize(buffers[0]) % b.stride);
+            }
+        }
+    }
+    else
+    {
+        ASSERTMSG(buffers.size() == b.descriptorCount,
+                  "Buffer count ", buffers.size(),
+                  " must match descriptorCount ", b.descriptorCount, " at binding ", binding);
+
+        for (uint32_t arrayElement = 0u; arrayElement < b.descriptorCount; ++arrayElement)
+        {
+            bufferInfos[arrayElement].buffer = b.isNull ? VK_NULL_HANDLE : *buffers[arrayElement];
+            bufferInfos[arrayElement].offset = 0u;
+            bufferInfos[arrayElement].range  = VK_WHOLE_SIZE;
+        }
+    }
 
 	add_cref<ZDeviceInterface> di = device.getInterface();
 	VTF_CALL_CHECK(di.vkUpdateDescriptorSets,
@@ -451,6 +575,94 @@ void DescriptorSetBindingManager::updateDescriptorSet (
 		0u,				// copyCount,
 		nullptr			// copyParams
 	);
+}
+void DescriptorSetBindingManager::updateDescriptorSet (
+    ZDescriptorSet ds, uint32_t binding,
+    const span::span<ZBufferView> views,
+    std::optional<VkDescriptorType> mutableVariant)
+{
+    if (views.empty()) return;
+
+    add_ref<ExtBinding> b = verifyGetExtBinding(binding);
+    if (VK_DESCRIPTOR_TYPE_MUTABLE_EXT == b.descriptorType)
+    {
+        ASSERTMSG(VK_DESCRIPTOR_TYPE_MUTABLE_EXT != b.descriptorType,
+                  "MUTABLE_EXT not supported for BufferView yet");
+        ASSERTMSG(descriptorTypeOnVector(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, b.mutableTypes)
+                      || descriptorTypeOnVector(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, b.mutableTypes), "???");
+        ASSERTMSG(mutableVariant.has_value(), "mutableVariant must have a value");
+    }
+    else
+    {
+        ASSERTMSG(descriptorTypeOnList(b.descriptorType,
+                 { VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER }),
+                  "Cannot update ", descriptorTypeToString(b.descriptorType),
+                  " with ZBuffer at binding ", binding);
+    }
+
+    /* TODO: missing immutable descriptors
+    if (VK_DESCRIPTOR_TYPE_MUTABLE_EXT == b.descriptorType)
+    {
+        b.buffers[0] = buffers[0];
+        ASSERTMSG(mutableVariant, "For VK_DESCRIPTOR_TYPE_MUTABLE_EXT mutableVariant must not be empty");
+        b.mutableIndex = index_of(b.mutableTypes, *mutableVariant);
+        writeParams.descriptorType = *mutableVariant;
+    }
+    */
+
+	/* TODO: removal candidate
+    std::vector<VkWriteDescriptorSet> writes(b.descriptorCount, (VkWriteDescriptorSet)makeVkStruct());
+    if (b.descriptorCount > 1)
+    {
+        for (uint32_t arrayElement = 0u; arrayElement < b.descriptorCount; ++arrayElement)
+        {
+            add_ref<VkWriteDescriptorSet> w(writes[arrayElement]);
+            w.dstSet = *ds;
+            w.dstBinding = b.binding;
+            w.dstArrayElement = arrayElement;
+            w.descriptorCount = b.descriptorCount;
+            w.descriptorType = b.descriptorType;
+            w.pTexelBufferView = views[arrayElement].ptr();
+        }
+    }
+    else
+    {
+        add_ref<VkWriteDescriptorSet> w(writes[0]);
+        w.dstSet = *ds;
+        w.dstBinding = b.binding;
+        w.dstArrayElement = 0u;
+        w.descriptorCount = 1;
+        w.descriptorType = b.descriptorType;
+        w.pTexelBufferView = views[0].ptr();
+    }
+	*/
+
+	std::vector<VkBufferView> texelBufferViews(b.descriptorCount);
+	for (uint32_t arrayElement = 0u; arrayElement < b.descriptorCount; ++arrayElement)
+		texelBufferViews[arrayElement] = *views[arrayElement];
+	for (uint32_t arrayElement = 0u; arrayElement < b.descriptorCount; ++arrayElement)
+	{
+		for (uint32_t next = arrayElement + 1; next < b.descriptorCount; ++next)
+			ASSERTMSG(texelBufferViews[next - 1] != texelBufferViews[next],
+				"Two array elements with the same value");
+	}
+
+	VkWriteDescriptorSet w = makeVkStruct();
+	w.dstSet = *ds;
+	w.dstBinding = b.binding;
+	w.dstArrayElement = 0;
+	w.descriptorCount = b.descriptorCount;
+	w.descriptorType = b.descriptorType;
+	w.pTexelBufferView = texelBufferViews.data();
+
+    add_cref<ZDeviceInterface> di = device.getInterface();
+    VTF_CALL_CHECK(di.vkUpdateDescriptorSets,
+                   *device,
+                   1u,  // descriptorWriteCount
+                   &w,       // pDescriptorWrites
+                   0u,                  // copyCount,
+                   nullptr              // copyParams
+                   );
 }
 void DescriptorSetBindingManager::updateDescriptorSet (
 	ZDescriptorSet ds, uint32_t binding, ZImageView view,
@@ -585,6 +797,8 @@ bool DescriptorSetBindingManager::isDescryptorTypeSupported(VkDescriptorType typ
 	case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
 	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
 	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
 	case VK_DESCRIPTOR_TYPE_SAMPLER:
 	case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
 	case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
@@ -608,8 +822,14 @@ void DescriptorSetBindingManager::updateDescriptorSet (ZDescriptorSet descriptor
 			break;
 		case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
 		case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-			updateDescriptorSet(descriptorSet, b.binding, b.buffer);
+            updateDescriptorSet(descriptorSet, b.binding,
+                                span::make_span(m_buffers, b.resourceIndex, b.resourceCount));
 			break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+        case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+            updateDescriptorSet(descriptorSet, b.binding,
+                                span::make_span(m_bufferViews, b.resourceIndex, b.resourceCount));
+            break;
 		case VK_DESCRIPTOR_TYPE_SAMPLER:
 			updateDescriptorSet(descriptorSet, b.binding, b.sampler);
 			break;
@@ -618,8 +838,7 @@ void DescriptorSetBindingManager::updateDescriptorSet (ZDescriptorSet descriptor
 			break;
 		default:
 			ASSERTMSG(isDescryptorTypeSupported(b.descriptorType),
-				"Unsupported descryptor type: ",
-				vk::to_string(static_cast<vk::DescriptorType>(b.descriptorType)));
+                      "Unsupported descryptor type: ", descriptorTypeToString(b.descriptorType));
 		}
 	}
 }
@@ -719,25 +938,54 @@ const DescriptorSetBindingManager::ExtBinding& DescriptorSetBindingManager::veri
 	ASSERTMSG(b.index == index, "Mismatch type binding (", binding, ")");
 	return b;
 }
-uint32_t DescriptorSetBindingManager::getBindingElementCount (uint32_t binding) const // TODO
+uint32_t DescriptorSetBindingManager::getBindingArrayElementCount (uint32_t binding) const
 {
 	add_cref<ExtBinding> b = verifyGetExtBinding(binding);
-	if (descriptorTypeOnList(b.descriptorType, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER }))
+	return b.descriptorCount;
+}
+uint32_t DescriptorSetBindingManager::getBindingElementCount (uint32_t binding, uint32_t arrayElement) const // TODO
+{
+    // TODO: Handle arrayElement for buffer array is missing.
+    UNREF(arrayElement);
+	add_cref<ExtBinding> b = verifyGetExtBinding(binding);
+    const bool isBuffer = descriptorTypeOnList(b.descriptorType,
+                            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER });
+    const bool isTexel= descriptorTypeOnList(b.descriptorType,
+                            { VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER });
+
+    if (isBuffer)
 	{
-        std::size_t elementSize = b.buffer.getParam<type_index_with_default>().size;
+        ZBuffer buffer = m_buffers[b.resourceIndex];
+        std::size_t elementSize = buffer.getParam<type_index_with_default>().typeSize();
         if (0u == elementSize)
         {
-            const VkFormat format = b.buffer.getParam<VkFormat>();
+            const VkFormat format = buffer.getParam<VkFormat>();
             ASSERTMSG(VK_FORMAT_UNDEFINED != format, "Unknown buffer format");
             elementSize = formatGetInfo(format).pixelByteSize;
         }
-        const VkDeviceSize size = b.buffer.getParam<VkDeviceSize>();
+		const VkDeviceSize size = bufferGetSize(buffer);
         return uint32_t(size / elementSize);
 	}
+    else if (isTexel)
+    {
+        ZBufferView view = m_bufferViews[b.resourceIndex];
+        ZBuffer buff = view.getParam<ZBuffer>();
+        const VkFormat viewFormat = view.getParamRef<VkBufferViewCreateInfo>().format;
+        const VkFormat buffFormat = buff.getParam<VkFormat>();
+        ASSERTMSG(viewFormat == buffFormat, "Different data format: ",
+                  formatGetString(viewFormat), " and ", formatGetString(buffFormat));
+        const auto viewSize = view.getParamRef<VkBufferViewCreateInfo>().range;
+        const auto pixelSize = formatGetInfo(viewFormat).pixelByteSize;
+        return (uint32_t)(viewSize / pixelSize);
+    }
 	ASSERTFALSE("Unsupported descryptor type: ",
-		vk::to_string(static_cast<vk::DescriptorType>(b.descriptorType)));
+                descriptorTypeToString(b.descriptorType));
 	return 0u;
 }
+
+extern VkDeviceSize bufferWriteData(
+	ZBuffer buffer, add_cptr<uint8_t> src, add_cref<VkBufferCopy> copy, bool flush = true);
+const DescriptorSetBindingManager::BindingRW DescriptorSetBindingManager::BindingRW::Default;
 
 VkDeviceSize DescriptorSetBindingManager::writeResource_ (
 	ZImageView view, std::type_index dataIndex, std::type_index resIndex,
@@ -766,23 +1014,28 @@ VkDeviceSize DescriptorSetBindingManager::writeResource_ (
 }
 
 VkDeviceSize DescriptorSetBindingManager::writeResource_ (
-	ZBuffer buffer, std::type_index dataIndex, std::type_index resIndex,
-	add_cptr<uint8_t> data, VkDeviceSize bytes) const
+    uint32_t binding, ZBuffer buffer, std::type_index dataIndex, std::type_index /*resIndex*/,
+    add_cptr<uint8_t> data, VkDeviceSize /*bytes*/, size_t count, size_t size,
+    add_cref<BindingRW> rwInfo, VkDeviceSize offset, VkDeviceSize suggestedBufferSize) const
 {
-	UNREF(dataIndex);
-	auto index = std::type_index(typeid(typename add_extent<ZBuffer>::type));
-	ASSERTMSG(index == resIndex, "Given resource is not a buffer");
+    if (const auto bufferIndex = buffer.getParamRef<type_index_with_default>();
+        rwInfo.checkDataType && (bufferIndex != dataIndex)) {
+        ASSERTFALSE("Buffer binding ", binding, " requires type '", bufferIndex.name(),
+                    "' but '", dataIndex.name(), "' was provided");
+    }
 
-	const VkBufferCopy writeInfo{ 0u, 0u, std::min(bytes, bufferGetSize(buffer)) };
-	bufferWriteData(buffer, data, writeInfo);
-
-	return writeInfo.size;
+    return bufferWriteData(buffer, data,
+                           rwInfo.srcElementIndex, rwInfo.dstElementIndex,
+                           size, count, rwInfo.requestedElementCount, offset, suggestedBufferSize);
 }
 
 VkDeviceSize DescriptorSetBindingManager::fillBinding_ (
 	std::type_index index, uint32_t binding,
-	add_cptr<uint8_t> data, VkDeviceSize bytes, VkImageLayout finalLayout) const
+    add_cptr<uint8_t> data, VkDeviceSize bytes,
+    uint32_t arrayElement, VkImageLayout finalLayout) const
 {
+    MULTI_UNREF(index, binding, data, bytes, arrayElement, finalLayout);
+    /*
 	add_cref<ExtBinding> b = verifyGetExtBinding(binding);
 	std::vector<uint8_t> v;
 	VkDeviceSize vSize = 0u;
@@ -791,7 +1044,8 @@ VkDeviceSize DescriptorSetBindingManager::fillBinding_ (
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
 			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER }))
 	{
-		vSize = bufferGetSize(b.buffer);
+        // TODO: Handle arrayElement for buffer array is missing.
+        vSize = bufferGetSize(b.buffers[0]);
 	}
 	else if (descriptorTypeOnList(b.descriptorType,
 		{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
@@ -801,8 +1055,7 @@ VkDeviceSize DescriptorSetBindingManager::fillBinding_ (
 	}
 	else
 	{
-		ASSERTFALSE("Unsupported descriptor type: ",
-			vk::to_string(static_cast<vk::DescriptorType>(b.descriptorType)));
+        ASSERTFALSE("Unsupported descriptor type: ", descriptorTypeToString(b.descriptorType));
 	}
 
 	v.resize(vSize);
@@ -811,13 +1064,16 @@ VkDeviceSize DescriptorSetBindingManager::fillBinding_ (
 		std::memcpy(&v.data()[chunk * bytes], data, size_t(bytes));
 
 	return writeBinding_(index, binding, v.data(), vSize, finalLayout);
+    */
+    return 0;
 }
 
 VkDeviceSize DescriptorSetBindingManager::writeBinding_ (
-	std::type_index index, uint32_t binding,
-	add_cptr<uint8_t> data, VkDeviceSize bytes, VkImageLayout finalLayout) const
+    std::type_index dataIndex, uint32_t binding,
+    add_cptr<uint8_t> data, VkDeviceSize bytes, size_t count, size_t size,
+    add_cref<BindingRW> rwInfo) const
 {
-	VkDeviceSize saved = 0u;
+    VkDeviceSize saved = 0u;
 	if (nullptr == data || 0u == bytes)
 		return saved;
 
@@ -826,20 +1082,60 @@ VkDeviceSize DescriptorSetBindingManager::writeBinding_ (
 	{
 	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
 	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-		saved = writeResource_(b.buffer, index, b.index, data, bytes);
+        {
+            if (b.descriptorCount == 1u)
+                saved = writeResource_(binding, m_buffers[b.resourceIndex], dataIndex, b.index,
+                                       data, bytes, count, size, rwInfo, 0u, bufferGetSize(m_buffers[b.resourceIndex]));
+            else {
+                ASSERTMSG(rwInfo.descriptorArrayElement < b.descriptorCount,
+                    "BindingRW::descriptorArrayElement ", rwInfo.descriptorArrayElement,
+                          " must be less than 'descriptorCount' ", b.descriptorCount);
+                if (b.resourceCount == 1u)
+                    saved = writeResource_(binding, m_buffers[b.resourceIndex], dataIndex, b.index,
+                                           data, bytes, count, size, rwInfo, (rwInfo.descriptorArrayElement * b.stride), b.stride);
+                else {
+                    ZBuffer buffer = m_buffers[b.resourceIndex + rwInfo.descriptorArrayElement];
+                    saved = writeResource_(binding, buffer, dataIndex, b.index,
+                                           data, bytes, count, size, rwInfo, 0u, bufferGetSize(buffer));
+                }
+            }
+        }
 		break;
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+        {
+            if (b.descriptorCount == 1u) {
+				ZBufferView view = m_bufferViews[b.resourceIndex];
+				add_cref<VkBufferViewCreateInfo> ci = view.getParamRef<VkBufferViewCreateInfo>();
+                ZBuffer buffer = view.getParam<ZBuffer>();
+                saved = writeResource_(binding, buffer, dataIndex, b.index,
+                                   data, bytes, count, size, rwInfo, ci.offset, ci.range);
+            }
+            else {
+                ASSERTMSG(rwInfo.descriptorArrayElement < b.descriptorCount,
+                          "BindingRW::descriptorArrayElement ", rwInfo.descriptorArrayElement,
+                          " must be less than 'descriptorCount' ", b.descriptorCount);
+				ZBufferView view = m_bufferViews[b.resourceIndex + rwInfo.descriptorArrayElement];
+				add_cref<VkBufferViewCreateInfo> ci = view.getParamRef<VkBufferViewCreateInfo>();
+				ZBuffer buffer = view.getParam<ZBuffer>();
+                saved = writeResource_(binding, buffer, dataIndex, b.index,
+                                       data, bytes, count, size, rwInfo, ci.offset, ci.range);
+            }
+        }
+        break;
 	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
 	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
 	case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
 	case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-		saved = writeResource_(b.view, index, b.index, data, bytes, finalLayout);
+        // TODO
+        //saved = writeResource_(b.view, index, b.index, data, bytes, finalLayout);
 		break;
 	default:
 		ASSERTFALSE("Unsupported descriptor type: ",
-			vk::to_string(static_cast<vk::DescriptorType>(b.descriptorType)));
+                    descriptorTypeToString(b.descriptorType));
 	}
 
-	return saved;
+    return saved;
 }
 
 VkDeviceSize DescriptorSetBindingManager::readResource_ (
@@ -861,222 +1157,161 @@ VkDeviceSize DescriptorSetBindingManager::readResource_ (
 			VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
 			finalLayout);
 	}
-	return readResourceUnchecked_(buffer, dataIndex, data, elementSize, isVector, pww);
-}
-
-VkDeviceSize DescriptorSetBindingManager::readResourceUnchecked_ (
-	ZBuffer buffer, std::type_index dataIndex, add_ptr<uint8_t> data,
-	uint32_t elementSize, bool isVector, add_cptr<VectorWrapper> pww) const
-{
-	UNREF(dataIndex);
-	const VkDeviceSize bufferSize = std::max(bufferGetSize(buffer), VkDeviceSize(elementSize));
-	const uint32_t count = isVector ? uint32_t(bufferSize / elementSize) : 1u;
-	if (isVector) pww->resize(count);
-	add_ptr<uint8_t> usedData = isVector ? pww->data() : data;
-	const VkBufferCopy readInfo{ 0u, 0u, (count * elementSize) };
-	bufferReadData(buffer, usedData, readInfo);
-	return readInfo.size;
+    //return readResourceUnchecked_(buffer, dataIndex, data, elementSize, isVector, pww);
+    return 0;
 }
 
 VkDeviceSize DescriptorSetBindingManager::readResource_ (
-	ZBuffer buffer, std::type_index dataIndex, std::type_index resIndex,
-	add_ptr<uint8_t> data, uint32_t elementSize, bool isVector, add_cptr<VectorWrapper> pww) const
+    uint32_t binding, ZBuffer buffer,
+    std::type_index dataIndex, std::type_index /*resIndex*/,
+    add_ptr<uint8_t> data, size_t elemCount, size_t elemSize,
+    add_cref<BindingRW> rwInfo, VkDeviceSize bufOffset, VkDeviceSize bufSize, Resize resize) const
 {
-	auto index = std::type_index(typeid(typename add_extent<ZBuffer>::type));
-	ASSERTMSG(index == resIndex, "Given resource is not a buffer");
-	return readResourceUnchecked_(buffer, dataIndex, data, elementSize, isVector, pww);
+    const auto bufferIndex = buffer.getParamRef<type_index_with_default>();
+    if (rwInfo.checkDataType && (bufferIndex != dataIndex)) {
+        ASSERTFALSE("Buffer binding ", binding, " requires type '", bufferIndex.name(),
+                    "' but '", dataIndex.name(), "' was provided");
+    }
+
+    uint32_t stride = 0u;
+    if (binding != INVALID_UINT32) {
+        add_cref<ExtBinding> b = verifyGetExtBinding(binding);
+        stride = b.stride;
+    }
+
+    if (bufSize == 0) {
+        bufSize = bufferGetSize(buffer);
+    }
+
+    size_t elementstoCopy = 0u;
+    if (rwInfo.shrinkElementCountToContainerSize)
+        elementstoCopy = elemCount;
+    else
+    {
+        if (rwInfo.requestedElementCount == INVALID_UINT32) {
+            if (stride) {
+                if (bufferIndex.typeSize() < 4u)
+                    elementstoCopy = stride / elemSize;
+                else
+                    elementstoCopy = bufferIndex.typeSize() / elemSize;
+            }
+            else {
+
+                elementstoCopy = size_t(bufSize / elemSize);
+            }
+        }
+        else
+            elementstoCopy = rwInfo.requestedElementCount;
+
+        if (resize && elementstoCopy > elemCount)
+            std::tie(elemCount, data) = resize(elementstoCopy);
+    }
+
+    return bufferReadData(buffer, data, rwInfo.dstElementIndex, rwInfo.srcElementIndex,
+                          elemSize, elemCount, elementstoCopy, bufOffset);
 }
 
 VkDeviceSize DescriptorSetBindingManager::readBinding_ (
-	std::type_index index, uint32_t binding, add_ptr<uint8_t> data,
-	uint32_t elementSize, bool isVector, VkImageLayout finalLayout,
-	add_cptr<VectorWrapper> pww) const
+    std::type_index dataIndex, uint32_t binding,
+    add_ptr<uint8_t> data, VkDeviceSize /*dataInBytes*/, size_t elemCount, size_t elemSize,
+    add_cref<BindingRW> rwInfo, Resize resize) const
 {
-	VkDeviceSize readed = 0u;
+    VkDeviceSize readed = 0u;
+    ASSERTMSG(nullptr != data || resize, "Data pointer and resize must not be null concurrently.");
+
 	add_cref<ExtBinding> b = verifyGetExtBinding(binding);
 	switch (b.descriptorType)
 	{
 	case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
 	case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-		readed = readResource_(b.buffer, index, b.index, data, elementSize, isVector, pww);
-		break;
-	case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+    {
+        VkDeviceSize bufOffset = 0;
+        const VkDeviceSize bufSize = 0u;
+        if (b.descriptorCount == 1u)
+            readed = readResource_(binding, m_buffers[b.resourceIndex], dataIndex, b.index,
+                                   data, elemCount, elemSize, rwInfo, bufOffset, bufSize, resize);
+        else {
+            ASSERTMSG(rwInfo.descriptorArrayElement < b.descriptorCount,
+                      "BindingRW::arrayElement ", rwInfo.descriptorArrayElement,
+                      " must be less than 'descriptorCount' ", b.descriptorCount);
+            if (b.resourceCount == 1u) {
+                bufOffset = rwInfo.descriptorArrayElement * b.stride;
+                readed = readResource_(binding, m_buffers[b.resourceIndex], dataIndex, b.index,
+                                       data, elemCount, elemSize, rwInfo, bufOffset, bufSize, resize);
+            }
+            else {
+                readed = readResource_(binding, m_buffers[b.resourceIndex + rwInfo.descriptorArrayElement],
+                                       dataIndex, b.index, data, elemCount, elemSize, rwInfo, bufOffset, bufSize, resize);
+            }
+        }
+    }
+    break;
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+    {
+        VkDeviceSize bufOffset = 0;
+        VkDeviceSize bufSize = 0;
+        if (b.descriptorCount == 1) {
+            ZBufferView view = m_bufferViews[b.resourceIndex];
+            ZBuffer buff = view.getParam<ZBuffer>();
+            bufOffset = view.getParamRef<VkBufferViewCreateInfo>().offset;
+            bufSize = view.getParamRef<VkBufferViewCreateInfo>().range;
+			readed = readResource_(binding, buff, dataIndex, b.index,
+				data, elemCount, elemSize, rwInfo, bufOffset, bufSize, resize);
+        }
+        else {
+            ASSERTMSG(rwInfo.descriptorArrayElement < b.descriptorCount,
+                      "BindingRW::arrayElement ", rwInfo.descriptorArrayElement,
+                      " must be less than 'descriptorCount' ", b.descriptorCount);
+			ZBufferView view = m_bufferViews[b.resourceIndex + rwInfo.descriptorArrayElement];
+			ZBuffer buff = view.getParam<ZBuffer>();
+			bufOffset = view.getParamRef<VkBufferViewCreateInfo>().offset;
+			bufSize = view.getParamRef<VkBufferViewCreateInfo>().range;
+			readed = readResource_(binding, buff, dataIndex, b.index,
+				data, elemCount, elemSize, rwInfo, bufOffset, bufSize, resize);
+        }
+    }
+    break;
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
 	case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
 	case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
 	case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-		readed = readResource_(b.view, index, b.index, data, elementSize, isVector, finalLayout, pww);
+        // TODO
+        //readed = readResource_(b.view, index, b.index, data, elementSize, isVector, finalLayout, pww);
 		break;
 	default:
 		ASSERTFALSE("Unsupported descriptor type: ",
-			vk::to_string(static_cast<vk::DescriptorType>(b.descriptorType)));
+                    descriptorTypeToString(b.descriptorType));
 	}
-	return readed;
+    return readed;
 }
 
-size_t getDescriptorBindingSize (add_cref<VkPhysicalDeviceDescriptorBufferPropertiesEXT> p)
+
+std::string DescriptorSetBindingManager::descriptorTypeToString (VkDescriptorType descriptorType)
 {
-	return std::max({ p.samplerDescriptorSize
-					, p.combinedImageSamplerDescriptorSize
-					, p.sampledImageDescriptorSize
-					, p.storageImageDescriptorSize
-					, p.uniformTexelBufferDescriptorSize
-					, p.robustUniformTexelBufferDescriptorSize
-					, p.storageTexelBufferDescriptorSize
-					, p.robustStorageTexelBufferDescriptorSize
-					, p.uniformBufferDescriptorSize
-					, p.robustUniformBufferDescriptorSize
-					, p.storageBufferDescriptorSize
-					, p.robustStorageBufferDescriptorSize
-					, p.inputAttachmentDescriptorSize
-					, p.accelerationStructureDescriptorSize
-					});
+    return vk::to_string(static_cast<vk::DescriptorType>(descriptorType));
 }
 
-bool DescriptorSetBindingManager::containsSamplers () const
+template<VkFormat VulkanFormat>
+struct ZTexelBuffer;
+
+ZBuffer ZTexelBuffer<VK_FORMAT_UNDEFINED>::allocate(
+    ZDevice device, VkFormat format,
+    bool storage, uint32_t elems,
+    ZBufferUsageFlags addUsageFlags, ZBufferCreateFlags createFlags, ZMemoryPropertyFlags props)
 {
-	for (add_cref<VkDescriptorSetLayoutBindingAndType> b : m_extbindings)
-	{
-		if (b.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER ||
-			b.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-		{
-			return true;
-		}
-	}
-	return false;
+    ZBufferUsageFlags usage(storage
+                                ? VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT
+                                : VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT);
+    usage |= addUsageFlags;
+    return createBuffer(device, format, elems, usage, props, createFlags);
 }
 
-ZBuffer DescriptorSetBindingManager::createDescriptorBuffer (ZDescriptorSetLayout dsLayout)
+ZBufferView ZTexelBuffer<VK_FORMAT_UNDEFINED>::createView (
+    ZBuffer buffer, VkFormat format,
+    VkDeviceSize offset, VkDeviceSize range, VkBufferViewCreateFlags flags)
 {
-	assertDoubledBindings();
-
-	const uint32_t myID = getIdentifier();
-	const uint32_t dsLayoutID = dsLayout.getParam<ZDistType<LayoutIdentifier, uint32_t>>();
-	ASSERTMSG(myID == dsLayoutID,
-		"Cannot create descriptor buffer for layout of DescriptorSetBindingManager ", dsLayoutID, " from DescriptorSetBindingManager ", myID);
-
-	add_cref<ZDeviceInterface> di = device.getInterface();
-	ASSERTMSG(di.vkGetDescriptorEXT, "vkGetDescriptorEXT() must not be null");
-
-	VkPhysicalDeviceDescriptorBufferPropertiesEXT dbp = makeVkStruct();
-	deviceGetPhysicalProperties2(device.getParam<ZPhysicalDevice>(), &dbp);
-
-	VkDeviceSize layoutSize = 0u;
-	VTF_CALL_CHECK(di.vkGetDescriptorSetLayoutSizeEXT, *device, *dsLayout, &layoutSize);
-	ASSERTMSG(layoutSize, "vkGetDescriptorSetLayoutSizeEXT - layout size must not be zero");
-	layoutSize = ROUNDUP(layoutSize, dbp.descriptorBufferOffsetAlignment);
-	//const uint32_t bindingSize = uint32_t(layoutSize);
-	//layoutSize *= m_extbindings.size();
-
-	ZBufferUsageFlags usage(VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-							VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT,
-							containsSamplers()
-								? VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT
-								: VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT);
-	ZBuffer descBuffer = createBuffer(device, layoutSize, usage, ZMemoryPropertyHostFlags);
-
-	uint8_t* data = nullptr;
-	ZDeviceMemory memory = bufferGetMemory(descBuffer, 0);
-	VKASSERT(VTF_CALL_CHECK(di.vkMapMemory,
-                            *device, *memory, 0u, layoutSize, (VkMemoryMapFlags)0, reinterpret_cast<void**>(&data)));
-	std::fill_n(data, layoutSize, '\0');
-
-	for (add_cref<VkDescriptorSetLayoutBindingAndType> b : m_extbindings)
-	{
-		ASSERTMSG(b.descriptorType != VK_DESCRIPTOR_TYPE_MUTABLE_EXT,
-			"In the descriptor-buffer model, none of the binding can be MUTABLE_EXT");
-
-		VkDescriptorAddressInfoEXT	addressInfo			= makeVkStruct();
-		VkDescriptorGetInfoEXT		getInfo				= makeVkStruct();
-		VkDescriptorImageInfo		imageInfo			{};
-		VkDeviceSize				descriptorOffset	= 0;
-		size_t						writeDescriptorSize	= 0;
-
-		getInfo.type = b.descriptorType;
-		VTF_CALL_CHECK(di.vkGetDescriptorSetLayoutBindingOffsetEXT, *device, *dsLayout, b.binding, &descriptorOffset);
-
-		if (descriptorTypeOnList(b.descriptorType, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}))
-		{
-			if (false == b.isNull)
-			{
-				ZBuffer buffer = b.buffer;
-				addressInfo.address = bufferGetAddress(buffer, b.binding, b.descriptorType);
-				addressInfo.range = bufferGetSize(buffer);
-				addressInfo.format = buffer.getParam<VkFormat>();
-			}
-			if (b.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-			{
-				getInfo.data.pUniformBuffer = &addressInfo;
-				writeDescriptorSize = dbp.uniformBufferDescriptorSize;
-			}
-			else
-			{
-				getInfo.data.pStorageBuffer = &addressInfo;
-				writeDescriptorSize = dbp.storageBufferDescriptorSize;
-			}
-		}
-		else
-		{
-			switch (b.descriptorType)
-			{
-			case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
-			case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-			case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-			{
-				if (false == b.isNull)
-				{
-					ZImageView	view = b.view;
-					imageInfo.imageView = *view;
-					imageInfo.imageLayout = b.imageLayout;
-				}
-				if (b.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-				{
-					getInfo.data.pStorageImage = &imageInfo;
-					writeDescriptorSize = dbp.storageImageDescriptorSize;
-				}
-				else
-				{
-					getInfo.data.pSampledImage = &imageInfo;
-					writeDescriptorSize = dbp.sampledImageDescriptorSize;
-				}
-			}
-			break;
-			case VK_DESCRIPTOR_TYPE_SAMPLER:
-			{
-				getInfo.data.pSampler = b.isNull ? nullptr : b.sampler.ptr();
-				writeDescriptorSize = dbp.samplerDescriptorSize;
-			}
-			break;
-			case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-			{
-				if (false == b.isNull)
-				{
-					ZImageView	view = b.view;
-					ZSampler	samp = b.sampler;
-					if (dbp.combinedImageSamplerDescriptorSingleArray)
-					{
-						// TODO
-					}
-					imageInfo.sampler = *samp;
-					imageInfo.imageView = *view;
-					imageInfo.imageLayout = b.imageLayout;
-				}
-				getInfo.data.pCombinedImageSampler = &imageInfo;
-				writeDescriptorSize = dbp.combinedImageSamplerDescriptorSize;
-			}
-			break;
-			default:
-				ASSERTFALSE("Unsupported descryptor type: ",
-					vk::to_string(static_cast<vk::DescriptorType>(b.descriptorType)));
-			}
-		}
-
-		ASSERTMSG((descriptorOffset + writeDescriptorSize) <= layoutSize, "");
-		VTF_CALL_CHECK(di.vkGetDescriptorEXT, *device, &getInfo, writeDescriptorSize, (data + descriptorOffset));
-	}
-
-	VTF_CALL_CHECK(di.vkUnmapMemory, *device, *memory);
-
-	return descBuffer;
+    return createBufferView(buffer, offset, range, flags, format);
 }
 
 } // namespace vtf

@@ -1,5 +1,8 @@
 // This file is included to the compilation if DESCRIPTOR_HEAP_AVAILABLE==1
 #include "vtfDSBMgr.hpp"
+#include "vtfFrameworkRT.hpp"
+
+#include <numeric>
 
 namespace vtf
 {
@@ -10,15 +13,25 @@ static VkSpirvResourceTypeFlagsEXT descriptorHeapResourceMask (VkDescriptorType 
 {
     switch (type)
     {
-    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:				return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT);
-    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:				return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT
-                                                                                          | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT);
-    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:				return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT);
-    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:				return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_READ_ONLY_IMAGE_BIT_EXT
-                                                                                          | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT);
-    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:		return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_COMBINED_SAMPLED_IMAGE_BIT_EXT);
-    case VK_DESCRIPTOR_TYPE_SAMPLER:					return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT);
-    case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:	return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT);
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT);
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT
+                                           | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT);
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_ALL_EXT);
+    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT);
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_READ_ONLY_IMAGE_BIT_EXT
+                                           | VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT);
+    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_COMBINED_SAMPLED_IMAGE_BIT_EXT);
+    case VK_DESCRIPTOR_TYPE_SAMPLER:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_SAMPLER_BIT_EXT);
+    case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+        return VkSpirvResourceTypeFlagsEXT(VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT);
     default:
         ASSERTFALSE("getDescriptorHeapMappings() does not support descriptor type ",
                     vk::to_string(static_cast<vk::DescriptorType>(type)));
@@ -30,74 +43,127 @@ static VkSpirvResourceTypeFlagsEXT descriptorHeapResourceMask (VkDescriptorType 
 // are address-sized; sampled/storage/combined images use the image descriptor size; samplers belong
 // to a separate sampler heap (sized here only so a mixed layout keeps non-overlapping offsets).
 static void descriptorHeapSlotMetrics (
+    add_cref<ZDeviceInterface> di,
+    ZPhysicalDevice physicalDevice,
     add_cref<VkPhysicalDeviceDescriptorHeapPropertiesEXT> dhp,
     VkDescriptorType type,
     add_ref<VkDeviceSize> size,
-    add_ref<VkDeviceSize> alignment)
+    add_ref<VkDeviceSize> alignment,
+    add_ref<VkDeviceSize> stride)
 {
+    UNREF(di); UNREF(physicalDevice);
+    // some_size = VTF_CALL_CHECK(di.vkGetPhysicalDeviceDescriptorSizeEXT, *physicalDevice, type);
+
     switch (type)
     {
     case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
     case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
     case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
         size		= dhp.imageDescriptorSize;
-        alignment	= dhp.imageDescriptorAlignment;
+        alignment	= std::max<VkDeviceSize>(dhp.imageDescriptorAlignment, 1u);
         break;
     case VK_DESCRIPTOR_TYPE_SAMPLER:
         size		= dhp.samplerDescriptorSize;
-        alignment	= dhp.samplerDescriptorAlignment;
+        alignment	= std::max<VkDeviceSize>(dhp.samplerDescriptorAlignment, 1u);
         break;
-    default: // uniform/storage buffer, acceleration structure
+    case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+        size        = static_cast<VkDeviceSize>(sizeof(VkDeviceAddress));
+        alignment	= std::max<VkDeviceSize>(dhp.bufferDescriptorAlignment, 1u);
+        break;
+    default: // uniform/storage buffer
         size		= dhp.bufferDescriptorSize;
-        alignment	= dhp.bufferDescriptorAlignment;
+        alignment	= std::max<VkDeviceSize>(dhp.bufferDescriptorAlignment, 1u);
         break;
     }
-    ASSERTMSG(size, "descriptor size for ", vk::to_string(static_cast<vk::DescriptorType>(type)), " must not be zero");
-    alignment = std::max<VkDeviceSize>(alignment, 1u);
+    ASSERTMSG(size, "descriptor size for ", LayoutManager::descriptorTypeToString(type), " must not be zero");
+    stride = ROUNDUP(size, alignment);
 }
 
-// Physical byte offset at which createDescriptorHeap() stores the descriptor for binding 'heapIndex',
-// derived from how the mapping tells the shader to find it (placement is identity: index == heapIndex).
-static VkDeviceSize descriptorHeapSlotOffset (add_cref<VkDescriptorSetAndBindingMappingEXT> m, uint32_t heapIndex)
+static VkDeviceSize alignReferenceUp(add_ref<VkDeviceSize> reference, VkDeviceSize alignment)
 {
-    switch (m.source)
-    {
-    case VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT:
-        return static_cast<VkDeviceSize>(m.sourceData.constantOffset.heapOffset);
-    case VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT:
-        return static_cast<VkDeviceSize>(m.sourceData.pushIndex.heapOffset)
-               + static_cast<VkDeviceSize>(heapIndex) * m.sourceData.pushIndex.heapIndexStride;
-    default:
-        ASSERTFALSE("createDescriptorHeap() supports HEAP_WITH_CONSTANT_OFFSET / HEAP_WITH_PUSH_INDEX sources only");
-        return 0;
-    }
+    return (reference = ROUNDUP(reference, alignment));
 }
 
-DescriptorHeapMappings DescriptorSetBindingManager::getDescriptorHeapMappings (uint32_t descriptorSet, VkDescriptorMappingSourceEXT source) const
+struct DescriptorHeapPublisher : DescriptorSetBindingManager
+{
+    using Binding = DescriptorSetBindingManager::VkDescriptorSetLayoutBindingAndType;
+    static VkDeviceSize getReservedRangeOffsetAlignment(
+        ZPhysicalDevice physicalDevice, add_cref<std::vector<Binding>> bindings);
+    static void makeSortedBindingList(add_cref<std::vector<Binding>> bindings,
+                                        add_ref<std::vector<uint32_t>> sorted);
+};
+using Binding = DescriptorHeapPublisher::Binding;
+
+VkDeviceSize DescriptorHeapPublisher::getReservedRangeOffsetAlignment(
+    ZPhysicalDevice physicalDevice, add_cref<std::vector<Binding>> bindings)
+{
+    VkPhysicalDeviceDescriptorHeapPropertiesEXT dhp = makeVkStruct();
+    deviceGetPhysicalProperties2(physicalDevice, &dhp);
+
+    VkDeviceSize alignment = dhp.resourceHeapAlignment;
+
+    for (add_cref<Binding> b : bindings)
+    {
+        switch (b.binding)
+        {
+        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+        case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+        case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+        case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+            alignReferenceUp(alignment, std::max<VkDeviceSize>(dhp.imageDescriptorAlignment, 1u));
+            break;
+        case VK_DESCRIPTOR_TYPE_SAMPLER:
+            alignReferenceUp(alignment, std::max<VkDeviceSize>(dhp.samplerDescriptorAlignment, 1u));
+            break;
+        default: // uniform/storage buffer, acceleration structure
+            alignReferenceUp(alignment, std::max<VkDeviceSize>(dhp.bufferDescriptorAlignment, 1u));
+            break;
+        }
+    }
+
+    return alignment;
+}
+
+void DescriptorHeapPublisher::makeSortedBindingList(
+    add_cref<std::vector<Binding>> bindings, add_ref<std::vector<uint32_t>> sorted)
+{
+    sorted.resize(bindings.size());
+    std::iota(sorted.begin(), sorted.end(), 0);
+    std::sort(sorted.begin(), sorted.end(),
+        [&](uint32_t a, uint32_t b) {
+            return bindings[a].binding < bindings[b].binding;
+        });
+}
+
+ZDescriptorHeapMappings
+DescriptorSetBindingManager::getDescriptorHeapMappings (
+    uint32_t descriptorSet, VkDescriptorMappingSourceEXT source, VkDeviceSize baseOffset) const
 {
     ASSERTMSG(source == VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT
                   || source == VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT,
               "getDescriptorHeapMappings() supports HEAP_WITH_CONSTANT_OFFSET / HEAP_WITH_PUSH_INDEX sources only");
 
+    add_cref<ZDeviceInterface> di = device.getInterface();
+    ZPhysicalDevice physicalDevice = device.getParam<ZPhysicalDevice>();
     VkPhysicalDeviceDescriptorHeapPropertiesEXT dhp = makeVkStruct();
-    deviceGetPhysicalProperties2(device.getParam<ZPhysicalDevice>(), &dhp);
+    deviceGetPhysicalProperties2(physicalDevice, &dhp);
 
-    const VkDeviceSize baseOffset = ROUNDUP(dhp.minResourceHeapReservedRange, std::max<VkDeviceSize>(dhp.resourceHeapAlignment, 1u));
-
-    DescriptorHeapMappings mappings;
+    ZDescriptorHeapMappings result(source, descriptorSet, baseOffset);
+    add_ref<std::vector<VkDescriptorSetAndBindingMappingEXT>> mappings =
+        result.getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>();
     mappings.reserve(m_extbindings.size());
 
     VkDeviceSize running = baseOffset;
-    uint32_t index = 0u;
-    for (add_cref<VkDescriptorSetLayoutBindingAndType> b : m_extbindings)
+    for (add_cref<Binding> b : m_extbindings)
     {
         const VkSpirvResourceTypeFlagsEXT resourceMask = descriptorHeapResourceMask(b.descriptorType);
 
-        VkDeviceSize descSize = 0u, descAlign = 1u;
-        descriptorHeapSlotMetrics(dhp, b.descriptorType, descSize, descAlign);
-        const VkDeviceSize slotStride = ROUNDUP(descSize, descAlign);
-        const VkDeviceSize slotOffset = ROUNDUP(running, descAlign);
-        running = slotOffset + slotStride;
+        VkDeviceSize descSize = 0u, descAlign = 1u, slotStride = 1u;
+        descriptorHeapSlotMetrics(di, physicalDevice, dhp, b.descriptorType, descSize, descAlign, slotStride);
+        const VkDeviceSize slotOffset = alignReferenceUp(running, descAlign);
 
         VkDescriptorSetAndBindingMappingEXT mapping = makeVkStruct();
         mapping.descriptorSet	= descriptorSet;
@@ -108,6 +174,8 @@ DescriptorHeapMappings DescriptorSetBindingManager::getDescriptorHeapMappings (u
 
         if (source == VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT)
         {
+            ASSERT_NOT_IMPLEMENTED();
+            /*
             // Push-index addresses one uniform-stride slot array (slot = heapOffset + pushedIndex*stride),
             // which only holds for a homogeneous descriptor size; mixed sizes need constant-offset mappings.
             ASSERTMSG(descriptorTypeOnList(b.descriptorType, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}),
@@ -123,118 +191,302 @@ DescriptorHeapMappings DescriptorSetBindingManager::getDescriptorHeapMappings (u
             mapping.sourceData.pushIndex.samplerPushOffset			= 0u;
             mapping.sourceData.pushIndex.samplerHeapIndexStride		= 0u;
             mapping.sourceData.pushIndex.samplerHeapArrayStride		= 0u;
+            */
         }
         else
         {
             mapping.sourceData.constantOffset.heapOffset			= static_cast<uint32_t>(slotOffset);
-            mapping.sourceData.constantOffset.heapArrayStride		= 0u;
+            mapping.sourceData.constantOffset.heapArrayStride		= static_cast<uint32_t>(slotStride);
             mapping.sourceData.constantOffset.pEmbeddedSampler		= nullptr;
             mapping.sourceData.constantOffset.samplerHeapOffset		= 0u;
             mapping.sourceData.constantOffset.samplerHeapArrayStride	= 0u;
         }
         mappings.push_back(mapping);
 
-        index += 1u;
+        running += b.descriptorCount * slotStride;
     }
 
-    return mappings;
+    return result;
 }
 
-ZBuffer DescriptorSetBindingManager::createDescriptorHeap (add_cref<DescriptorHeapMappings> mappings)
+struct VarDescriptorInfo
+{
+    union details
+    {
+        VkDeviceAddressRangeEXT         buffer;
+        VkImageDescriptorInfoEXT        image;
+        VkTexelBufferDescriptorInfoEXT  texel;
+    } detail;
+
+    VkResourceDescriptorInfoEXT resource;
+    operator VkResourceDescriptorInfoEXT() const { return resource; }
+
+    template<class ZResource>
+    void populate(add_cref<Binding>, span::span<const ZResource>, uint32_t);
+    static void populate(add_cref<Binding>                       binding,
+                         const uint32_t                          resourceIndex,     
+                         add_ref<std::vector<VarDescriptorInfo>> resources,
+                         add_cref<std::vector<ZBuffer>>          buffers,
+                         add_cref<std::vector<ZBufferView>>      bufferViews,
+                         add_cref<std::vector<std::any>>         accelerationStructures);
+};
+
+template<> void VarDescriptorInfo::populate<ZBuffer>(
+    add_cref<Binding> binding,
+    span::span<const ZBuffer> buffers,
+    uint32_t arrayElementIndex)
+{
+    auto metrics = [&](add_ref<VkDeviceAddressRangeEXT> range)
+    {
+        if (binding.resourceCount == 1 && binding.descriptorCount > 1)
+        {
+            range.address = bufferGetAddress(buffers[binding.resourceIndex]) + arrayElementIndex * binding.stride;
+            range.size = binding.stride;
+        }
+        else
+        {
+            range.address = bufferGetAddress(buffers[binding.resourceIndex + arrayElementIndex]);
+            range.size = bufferGetSize(buffers[binding.resourceIndex + arrayElementIndex]);
+        }
+    };
+
+    metrics(detail.buffer);
+    resource = makeVkStruct();
+    resource.type = binding.descriptorType;
+    resource.data.pAddressRange = &detail.buffer;
+}
+
+template<> void VarDescriptorInfo::populate<std::any>(
+    add_cref<Binding> binding,
+    span::span<const std::any> tlases,
+    uint32_t arrayElementIndex)
+{
+    auto metrics = [&](add_ref<VkDeviceAddressRangeEXT> range)
+    {
+        range.address = getAccelerationStructureDeviceAddress(
+            tlases[binding.resourceIndex + arrayElementIndex]);
+        range.size = 0;
+    };
+
+    metrics(detail.buffer);
+    resource = makeVkStruct();
+    resource.type = binding.descriptorType;
+    resource.data.pAddressRange = &detail.buffer;
+}
+
+template<> void VarDescriptorInfo::populate<ZBufferView>(
+    add_cref<Binding> binding,
+    span::span<const ZBufferView> views,
+    uint32_t arrayElementIndex)
+{
+    auto metrics = [&](add_ref<VkFormat> format, add_ref<VkDeviceAddressRangeEXT> range)
+    {
+        ZBufferView view = views[binding.resourceIndex + arrayElementIndex];
+        add_cref<VkBufferViewCreateInfo> ci = view.getParamRef<VkBufferViewCreateInfo>();
+        format = ci.format;
+        range.size = ci.range;
+        range.address = bufferGetAddress(view.getParam<ZBuffer>()) + ci.offset;
+    };
+
+    detail.texel = makeVkStruct();
+    metrics(detail.texel.format, detail.texel.addressRange);
+
+    resource = makeVkStruct();
+    resource.type = binding.descriptorType;
+    resource.data.pTexelBuffer = &detail.texel;
+}
+
+template<> void VarDescriptorInfo::populate<float>(add_cref<Binding>, span::span<const float>, uint32_t)
+{
+}
+
+template<> void VarDescriptorInfo::populate<double>(add_cref<Binding>, span::span<const double>, uint32_t)
+{
+}
+
+void VarDescriptorInfo::populate(
+    add_cref<Binding>                       binding,
+    const uint32_t                          resourceIndex,
+    add_ref<std::vector<VarDescriptorInfo>> resources,
+    add_cref<std::vector<ZBuffer>>          buffers,
+    add_cref<std::vector<ZBufferView>>      bufferViews,
+    add_cref<std::vector<std::any>>         accelerationStructures)
+{
+    ASSERTMSG(binding.resourceIndex + binding.descriptorCount <= resources.size(),
+              binding.resourceIndex, " + ", binding.descriptorCount, " <= ", resources.size());
+
+    const std::vector<float> imagesAndSamplers(1);
+
+    for (uint32_t arrayElementIndex = 0; arrayElementIndex < binding.descriptorCount; ++arrayElementIndex)
+    {
+        switch (binding.descriptorType)
+        {
+            case VK_DESCRIPTOR_TYPE_SAMPLER:
+            case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+            case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+            case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+            case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+                resources[resourceIndex + arrayElementIndex].populate(
+                    binding, span::make_span(imagesAndSamplers), arrayElementIndex);
+                break;
+            case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+            case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+                resources[resourceIndex + arrayElementIndex].populate(
+                    binding, span::make_span(bufferViews), arrayElementIndex);
+                break;
+            case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+            case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+                resources[resourceIndex + arrayElementIndex].populate(
+                    binding, span::make_span(buffers), arrayElementIndex);
+                break;
+            case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+                resources[resourceIndex + arrayElementIndex].populate(
+                    binding, span::make_span(accelerationStructures), arrayElementIndex);
+                break;
+            default:
+                ASSERTFALSE("Unsupported descriptor type: ",
+                            DescriptorSetBindingManager::descriptorTypeToString(binding.descriptorType));
+        }
+    }
+}
+
+ZBuffer DescriptorSetBindingManager::createDescriptorHeap ()
 {
     assertDoubledBindings();
 
     add_cref<ZDeviceInterface> di = device.getInterface();
-    ASSERTMSG(di.vkWriteResourceDescriptorsEXT, "vkWriteResourceDescriptorsEXT() must not be null");
-    ASSERTMSG(mappings.size() == m_extbindings.size(),
-              "createDescriptorHeap() expects one mapping per binding, got ", mappings.size(), " for ", m_extbindings.size());
-
+    ZPhysicalDevice physicalDevice = device.getParam<ZPhysicalDevice>();
     VkPhysicalDeviceDescriptorHeapPropertiesEXT dhp = makeVkStruct();
-    deviceGetPhysicalProperties2(device.getParam<ZPhysicalDevice>(), &dhp);
+    deviceGetPhysicalProperties2(physicalDevice, &dhp);
 
-    VkDeviceSize heapEnd = ROUNDUP(dhp.minResourceHeapReservedRange, std::max<VkDeviceSize>(dhp.resourceHeapAlignment, 1u));
+    std::vector<uint32_t> sortedBindingIndices(m_extbindings.size());
+    DescriptorHeapPublisher::makeSortedBindingList(m_extbindings, sortedBindingIndices);
+
+    VkDeviceSize heapUserSize = 0;
+    uint32_t allDescriptorCount = 0;
+    for (uint32_t sortedBindingIdx : sortedBindingIndices)
     {
-        uint32_t i = 0u;
-        for (add_cref<VkDescriptorSetLayoutBindingAndType> b : m_extbindings)
-        {
-            VkDeviceSize descSize = 0u, descAlign = 1u;
-            descriptorHeapSlotMetrics(dhp, b.descriptorType, descSize, descAlign);
-            heapEnd = std::max(heapEnd, descriptorHeapSlotOffset(mappings[i], i) + ROUNDUP(descSize, descAlign));
-            i += 1u;
-        }
+        add_cref<Binding> b = m_extbindings[sortedBindingIdx];
+
+        VkDeviceSize descSize = 0u, descAlign = 1u, slotStride = 1u;
+        descriptorHeapSlotMetrics(di, physicalDevice, dhp, b.descriptorType, descSize, descAlign, slotStride);
+        const VkDeviceSize usedSlotStride =
+            b.descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR ? descSize : slotStride;
+        const VkDeviceSize slotOffset = alignReferenceUp(heapUserSize, usedSlotStride);
+        heapUserSize = slotOffset + usedSlotStride * b.descriptorCount;
+        allDescriptorCount += b.descriptorCount;
     }
-    const VkDeviceSize heapSize = ROUNDUP(heapEnd, std::max<VkDeviceSize>(dhp.resourceHeapAlignment, 1u));
+    alignReferenceUp(heapUserSize, DescriptorHeapPublisher::getReservedRangeOffsetAlignment(physicalDevice, m_extbindings));
+    VkDeviceSize heapSize = heapUserSize + dhp.minResourceHeapReservedRange;
+    alignReferenceUp(heapSize, std::max<VkDeviceSize>(dhp.resourceHeapAlignment, 1u));
+    ZBufferUsageFlags heapUsage(VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                    VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT);
+    ZBuffer heapBuffer = createBuffer(device, heapSize, heapUsage, ZMemoryPropertyHostFlags);
+    ASSERTMSG(heapSize == bufferGetSize(heapBuffer), "???");
 
-    ZBufferUsageFlags usage(VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                            VK_BUFFER_USAGE_DESCRIPTOR_HEAP_BIT_EXT);
-    ZBuffer heapBuffer = createBuffer(device, heapSize, usage, ZMemoryPropertyHostFlags);
-
-    uint8_t* data = nullptr;
-    ZDeviceMemory memory = bufferGetMemory(heapBuffer, 0);
+    add_ptr<std::byte> ptr = nullptr;
+    ZDeviceMemory mem = bufferGetMemory(heapBuffer, 0);
     VKASSERT(VTF_CALL_CHECK(di.vkMapMemory,
-                            *device, *memory, 0u, heapSize, (VkMemoryMapFlags)0, reinterpret_cast<void**>(&data)));
-    std::fill_n(data, heapSize, '\0');
+                            *device, *mem, 0u, VK_WHOLE_SIZE, (VkMemoryMapFlags)0, reinterpret_cast<void**>(&ptr)));
+    ASSERTION(ptr != nullptr);
 
-    uint32_t index = 0u;
-    for (add_cref<VkDescriptorSetLayoutBindingAndType> b : m_extbindings)
+    VkDeviceSize ptrOffset = 0;
+    std::vector<VarDescriptorInfo> populInfos(allDescriptorCount);
+    std::vector<VkResourceDescriptorInfoEXT> resInfos(allDescriptorCount);
+    std::vector<VkHostAddressRangeEXT> hostRanges(allDescriptorCount);
+    for (uint32_t bindingIndex = 0, resourceIndex = 0; bindingIndex < m_extbindings.size(); ++ bindingIndex)
     {
-        add_cref<VkDescriptorSetAndBindingMappingEXT> mapping = mappings.at(index);
-        ASSERTMSG(mapping.firstBinding == b.binding,
-                  "createDescriptorHeap() mapping/binding mismatch: ", mapping.firstBinding, " vs ", b.binding);
-        const VkDeviceSize slotOffset = descriptorHeapSlotOffset(mapping, index);
-        index += 1u;
+        add_cref<Binding> b = m_extbindings[sortedBindingIndices[bindingIndex]];
 
-        VkDeviceSize descSize = 0u, descAlign = 1u;
-        descriptorHeapSlotMetrics(dhp, b.descriptorType, descSize, descAlign);
+        VkDeviceSize descSize = 1u, descAlign = 1u, slotStride = 1u;
+        descriptorHeapSlotMetrics(di, physicalDevice, dhp, b.descriptorType, descSize, descAlign, slotStride);
+        const VkDeviceSize usedSlotStride =
+            b.descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR ? descSize : slotStride;
+        VarDescriptorInfo::populate(b, resourceIndex, populInfos, m_buffers, m_bufferViews, m_tlases);
+        alignReferenceUp(ptrOffset, usedSlotStride);
 
-        VkResourceDescriptorInfoEXT	resourceInfo	= makeVkStruct();
-        resourceInfo.type = b.descriptorType;
+        auto spanPopulInfos = span::make_span(populInfos, resourceIndex, b.descriptorCount);
+        auto spanResInfos   = span::make_span(resInfos,   resourceIndex, b.descriptorCount);
+        auto spanHostRanges = span::make_span(hostRanges, resourceIndex, b.descriptorCount);
 
-        VkDeviceAddressRangeEXT		addressRange{};
-        VkImageDescriptorInfoEXT	imageInfo		= makeVkStruct();
-        VkImageViewCreateInfo		viewInfo{};
-
-        switch (b.descriptorType)
+        for (uint32_t descriptorIndex = 0; descriptorIndex < b.descriptorCount; ++descriptorIndex, ++resourceIndex)
         {
-        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            if (false == b.isNull)
-            {
-                ZBuffer buffer = b.buffer;
-                addressRange.address = bufferGetAddress(buffer, b.binding, b.descriptorType);
-                addressRange.size = bufferGetSize(buffer);
-            }
-            resourceInfo.data.pAddressRange = &addressRange;
-            break;
-        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
-        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
-            if (false == b.isNull)
-            {
-                ZImageView view = b.view;
-                viewInfo = view.getParamRef<VkImageViewCreateInfo>();
-                imageInfo.pView = &viewInfo;
-            }
-            imageInfo.layout = b.imageLayout;
-            resourceInfo.data.pImage = &imageInfo;
-            break;
-        default:
-            ASSERTFALSE("createDescriptorHeap() does not yet write ",
-                        vk::to_string(static_cast<vk::DescriptorType>(b.descriptorType)),
-                        " descriptors (sampler / combined-image-sampler require a sampler heap, "
-                        "acceleration structure requires its address range)");
+            spanResInfos[descriptorIndex] = spanPopulInfos[descriptorIndex];
+
+            spanHostRanges[descriptorIndex].address = ptr + ptrOffset;
+            spanHostRanges[descriptorIndex].size = usedSlotStride;
+            ptrOffset += usedSlotStride;
         }
 
-        VkHostAddressRangeEXT dst{};
-        dst.address = data + slotOffset;
-        dst.size = static_cast<size_t>(descSize);
-
-        ASSERTMSG((slotOffset + descSize) <= heapSize, "");
-        VKASSERT(VTF_CALL_CHECK(di.vkWriteResourceDescriptorsEXT, *device, 1u, &resourceInfo, &dst));
+        VKASSERT(VTF_CALL_CHECK(di.vkWriteResourceDescriptorsEXT, *device,
+                                b.descriptorCount, spanResInfos.data(), spanHostRanges.data()));
     }
 
-    VTF_CALL_CHECK(di.vkUnmapMemory, *device, *memory);
+    {
+        VkMappedMemoryRange	range{};
+        range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+        range.memory = *mem;
+        range.offset = 0u;
+        range.size = VK_WHOLE_SIZE;
+        VKASSERT(VTF_CALL_CHECK(di.vkFlushMappedMemoryRanges, *device, 1u, &range));
+    }
+    VTF_CALL_CHECK(di.vkUnmapMemory, *device, *mem);
+
+    const VkDeviceSize padSize = heapSize - heapUserSize;
+    type_index_with_default heapBufferType =
+        type_index_with_default::make<VkBindHeapInfoEXT>(static_cast<size_t>(padSize));
+    heapBuffer.setParam<type_index_with_default>(heapBufferType);
+    heapBuffer.setParam<ZDistType<SizeSecond, VkDeviceSize>>(heapUserSize);
+    heapBuffer.setParam<ZDistType<SizeThird, VkDeviceSize>>(dhp.minResourceHeapReservedRange);
 
     return heapBuffer;
+}
+
+add_ref<std::ostream> operator<< (add_ref<std::ostream> str, add_cref<DescriptorSetBindingManager::HeapOffset> offset)
+{
+    return str << "{ binding: " << offset.binding << ", offset: " << offset.offset << " }";
+}
+
+std::vector<DescriptorSetBindingManager::HeapOffset>
+DescriptorSetBindingManager::getDescriptorHeapOffsets ()
+{
+    assertDoubledBindings();
+
+    add_cref<ZDeviceInterface> di = device.getInterface();
+    ZPhysicalDevice physicalDevice = device.getParam<ZPhysicalDevice>();
+    VkPhysicalDeviceDescriptorHeapPropertiesEXT dhp = makeVkStruct();
+    deviceGetPhysicalProperties2(physicalDevice, &dhp);
+
+    std::vector<HeapOffset> offsets(m_extbindings.size());
+
+    std::vector<uint32_t> sortedBindingIndices(m_extbindings.size());
+    DescriptorHeapPublisher::makeSortedBindingList(m_extbindings, sortedBindingIndices);
+
+    VkDeviceSize heapUserSize = 0;
+    for (uint32_t sortedBindingIdx = 0; sortedBindingIdx < sortedBindingIndices.size(); ++sortedBindingIdx)
+    {
+        const uint32_t binding = sortedBindingIndices[sortedBindingIdx];
+        add_cref<Binding> b = m_extbindings[binding];
+
+        VkDeviceSize descSize = 0u, descAlign = 1u, slotStride = 1u;
+        descriptorHeapSlotMetrics(di, physicalDevice, dhp, b.descriptorType, descSize, descAlign, slotStride);
+        const VkDeviceSize slotOffset = alignReferenceUp(heapUserSize, slotStride);
+        heapUserSize = slotOffset + slotStride * b.descriptorCount;
+
+        const VkDeviceSize usedSlotStride =
+            b.descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR ? descSize : slotStride;
+
+        ASSERTMSG((slotOffset % usedSlotStride) == 0, descriptorTypeToString(b.descriptorType), ": ",
+            "slotOffset (", slotOffset, ") must be a multiplication of ",
+            "slotStride (", usedSlotStride, "), the rest is ", (slotOffset % usedSlotStride));
+        offsets[sortedBindingIdx] =
+        {
+            binding,
+            static_cast<uint32_t>(slotOffset / usedSlotStride)
+        };
+    }
+
+    return offsets;
 }
 
 } // namespace vtf

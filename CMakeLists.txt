@@ -58,9 +58,13 @@ endif()
 add_subdirectory(renderdoc)
 include_directories(renderdoc)
 
+add_subdirectory(frameworkrt)
+include_directories(frameworkrt)
+
 add_subdirectory(framework)
 include_directories(framework)
 add_dependencies(framework external compiler)
+target_include_directories(framework PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/frameworkrt)
 
 # Detects Vtf Libs Version and defines VTF_LIBS_VERSION_*,
 include(${CMAKE_CURRENT_SOURCE_DIR}/getvtflibsver/getvtflibsver.cmake)
@@ -68,6 +72,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/getvtflibsver/getvtflibsver.cmake)
 add_subdirectory(rejtrejsing)
 include_directories(rejtrejsing)
 add_dependencies(rejtrejsing external compiler)
+
 
 # Header search paths the consumer (vtf-app) needs to compile against these libs.
 # Replaces the global include_directories() the old monolithic root provided.

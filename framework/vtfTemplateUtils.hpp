@@ -226,31 +226,43 @@ public:
 	span(pointer p, uint32_t s, std::size_t n)
 		: ptr(p), start(s), count(n) {}
 	reference operator[](std::size_t index) const {
-		ASSERTMSG(index < count, "Index (", index, ") of bounds (", count, ')');
+		ASSERTMSG(index < count, "span::reference span(count=", count, ")::operator[index=", index, "]");
 		return ptr[index]; }
 	std::size_t size() const { return count; }
 	pointer data() const { return ptr; }
+    bool empty() const { return count == 0; }
 };
+
 template<template<class, class...> class Y, class X, class... Z>
-span<X> make_span(Y<X, Z...> & y, std::size_t n) {
-	ASSERTION(n <= y.size());
-	return span<X>(y.data(), 0u, n);
-}
-template<template<class, class...> class Y, class X, class... Z>
-span<std::add_const_t<X>> make_span(Y<X, Z...> const& y, std::size_t n) {
-	ASSERTION(n <= y.size());
-	return span<X>(y.data(), 0u, n);
-}
-template<template<class, class...> class Y, class X, class... Z>
-span<X> make_span(Y<X, Z...>& y, uint32_t start, std::size_t n) {
-	ASSERTION(start + n <= y.size());
+span<X>
+make_span(Y<X, Z...>& y, uint32_t start, std::size_t n) {
+    ASSERTMSG(start + n <= y.size(), start, " + ", n, " <= ", y.size());
 	return span<X>(y.data() + start, start, n);
 }
+
 template<template<class, class...> class Y, class X, class... Z>
-span<std::add_const_t<X>> make_span(Y<X, Z...> const& y, uint32_t start, std::size_t n) {
-	ASSERTION(start + n <= y.size());
+span<std::add_const_t<X>>
+make_span(Y<X, Z...> const& y, uint32_t start, std::size_t n) {
+    ASSERTMSG(start + n <= y.size(), start, " + ", n, " <= ", y.size());
 	return span<std::add_const_t<X>>(y.data() + start, start, n);
 }
+
+template<template<class, class...> class Y, class X, class... Z>
+span<X>
+    make_span(Y<X, Z...> & y, std::size_t n) { return make_span(y, 0, n); }
+
+template<template<class, class...> class Y, class X, class... Z>
+span<std::add_const_t<X>>
+    make_span(Y<X, Z...> const& y, std::size_t n) { return make_span(y, 0, n); }
+
+template<template<class, class...> class Y, class X, class... Z>
+span<X>
+    make_span(Y<X, Z...> & y) { return make_span(y, 0, y.size()); }
+
+template<template<class, class...> class Y, class X, class... Z>
+span<std::add_const_t<X>>
+    make_span(Y<X, Z...> const& y) { return make_span(y, 0, y.size()); }
+
 template<class SPAN> struct _span_type_extractor;
 template<class SPAN> struct _span_type_extractor<span<SPAN>> {
 	using type = SPAN;
@@ -259,17 +271,21 @@ template<class SPAN> using span_type = typename _span_type_extractor<SPAN>::type
 } // namespace span
 #define SPAN_TYPE(span__) span::span_type<std::remove_reference_t<decltype(span__)>>
 
-template<class ARR> struct StedArraySize;
-template<class _Ty, size_t _Size> struct StedArraySize<std::array<_Ty, _Size>> {
+template<class ARR> struct StedArrayInfo;
+template<class _Ty, size_t _Size> struct StedArrayInfo<std::array<_Ty, _Size>> {
 	static inline const size_t size = _Size;
+	//typedef _Ty type;
+	using type = _Ty;
 };
-template<class ARR> constexpr size_t sted_array_size = StedArraySize<ARR>::size;
+template<class ARR> constexpr size_t sted_array_size = StedArrayInfo<ARR>::size;
 #define STED_ARRAY_SIZE(a__) sted_array_size<std::remove_const_t<std::remove_reference_t<decltype(a__)>>>
 /* USAGE
 	constexpr size_t size = 33;
 	std::array<int,size> a;
 	static_assert(sted_array_size<std::remove_reference_t<decltype(a)>>::size == size, "???");
 */
+template<class ARR> using sted_array_type = typename StedArrayInfo<ARR>::type;
+#define STED_ARRAY_TYPE(a__) sted_array_type<std::remove_const_t<std::remove_reference_t<decltype(a__)>>>
 
 // EPDM, Torpol
 

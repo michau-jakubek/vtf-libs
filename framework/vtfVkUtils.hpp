@@ -123,6 +123,7 @@ struct Flags
 	constexpr bool isEmpty() const { return m_flags == ResultFlags(0); }
 	constexpr Flags& operator+=(Bits bit) { m_flags |= bit; return *this; }
 	constexpr Flags& operator|=(Bits bit) { m_flags |= bit; return *this; }
+    constexpr Flags& operator|=(const Flags& other) { m_flags |= other.m_flags; return *this; }
 	constexpr Flags& operator-=(Bits bit) { m_flags &= (~bit); return *this; }
 	constexpr Flags operator+(Bits bit) const { Flags f(*this); f.m_flags |= bit; return f; }
 	constexpr Flags operator-(Bits bit) const { Flags f(*this); f.m_flags &= (~bit); return f; }
@@ -144,6 +145,7 @@ typedef Flags<VkMemoryPropertyFlags, VkMemoryPropertyFlagBits>		ZMemoryPropertyF
 typedef Flags<VkPipelineCreateFlags, VkPipelineCreateFlagBits>		ZPipelineCreateFlags;
 typedef Flags<VkRenderingFlags, VkRenderingFlagBits>				ZRenderingFlags;
 typedef Flags<VkCullModeFlags, VkCullModeFlagBits>					ZCullModeFlags;
+typedef Flags<VkShaderStageFlags, VkShaderStageFlagBits>			ZShaderStageFlags;
 static const ZBufferUsageFlags ZBufferUsageStorageFlags(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 static const ZBufferUsageFlags ZBufferUsageUniformFlags(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
 static const ZMemoryPropertyFlags ZMemoryPropertyDeviceFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);

@@ -113,7 +113,8 @@ const CanvasStyle Canvas::DefaultStyle
 	true,	// decorated
 	0,		// surfaceFormatFlags
 	3,		// acquirableImageCount
-	true,	// submitRenderWithFence
+    true,	// submitRenderWithFence
+    { VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR }, // preferredPresentModes
 };
 
 strings			getGlfwRequiredInstanceExtensions ();
@@ -447,6 +448,7 @@ Canvas::Swapchain::Swapchain (add_cref<Canvas> aCanvas)
 	, framebufferCount		(m_framebufferCount)
 	, refreshCount			(m_refreshCount)
 	, renderPass			(m_renderPass)
+    , presentMode           (m_presentMode)
 	, recreateFlag			(m_recreateFlag)
 	, m_handle				(VK_NULL_HANDLE)
 	, m_images				()
@@ -459,6 +461,8 @@ Canvas::Swapchain::Swapchain (add_cref<Canvas> aCanvas)
 	, m_renderPass			()
 	, m_depthStencilImage	()
 	, m_depthStencilView	()
+    , m_presentMode         (VK_PRESENT_MODE_FIFO_KHR)
+    , m_presentModeAlreadySet(false)
 	, m_recreateFlag		()
 {
 	m_viewport.x		= 0.0f;
@@ -518,6 +522,23 @@ void Canvas::Swapchain::createFramebuffers (uint32_t minImageCount, ZRenderPass 
 	}
 }
 
+VkPresentModeKHR Canvas::Swapchain::pickPresentMode ()
+{
+    if (false == m_presentModeAlreadySet)
+    {
+        m_presentModeAlreadySet = true;
+        add_cref<std::vector<VkPresentModeKHR>> available(canvas.surfaceDetails.modes);
+        for (VkPresentModeKHR preferred : canvas.style.preferredPresentModes) {
+            if (std::find(available.begin(), available.end(), preferred) != available.end()) {
+                m_presentMode = preferred;
+                return m_presentMode;
+            }
+        }
+        m_presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    }
+    return m_presentMode;
+}
+
 void Canvas::Swapchain::recreate (ZRenderPass rp, uint32_t acquirableImageCount, uint32_t hintWidth, uint32_t hintHeight, bool force)
 {
 	VkSurfaceCapabilitiesKHR caps;
@@ -570,8 +591,7 @@ void Canvas::Swapchain::recreate (ZRenderPass rp, uint32_t acquirableImageCount,
 	const VkCompositeAlphaFlagBitsKHR compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
 														? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
 														: VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-	const VkPresentModeKHR mode = select_if(canvas.surfaceDetails.modes, VK_PRESENT_MODE_FIFO_KHR,
-									  [](const auto& m) { return (m == VK_PRESENT_MODE_MAILBOX_KHR || m == VK_PRESENT_MODE_IMMEDIATE_KHR); });
+    const VkPresentModeKHR mode = pickPresentMode();
 
 	const VkImageUsageFlags imageUsage = [&] {
 		VkImageUsageFlags u = 0;

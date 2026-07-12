@@ -21,47 +21,48 @@ void freeAccelerationStructure(ZDevice dev, VkAccelerationStructureKHR str, VkAl
 	VTF_CALL_CHECK(di.vkDestroyAccelerationStructureKHR, *dev, str, cbs);
 }
 
-void onEnablingRayTracingFeatures(add_ref<DeviceCaps> caps)
+void onEnablingRayTracingFeatures(add_ref<DeviceCaps> caps, uint32_t vk_api_version)
 {
-	//caps.addUpdateFeatureIf(&VkPhysicalDeviceRayTracingPipelineFeaturesKHR::rayTracingPipeline)
-	//	.checkSupported("rayTracingPipeline");
-	VkPhysicalDeviceRayTracingPipelineFeaturesKHR a = makeVkStruct();
-	a.rayTracingPipeline = VK_TRUE;
-	caps.addUpdateFeature(a);
-	caps.addExtension(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);// .checkSupported();
+	auto rayTracingPipeline = &VkPhysicalDeviceRayTracingPipelineFeaturesKHR::rayTracingPipeline;
+	caps.addUpdateFeatureIf(rayTracingPipeline).checkSupported("rayTracingPipeline");
+	caps.addExtension(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME).checkSupported();
 
-	VkPhysicalDeviceAccelerationStructureFeaturesKHR b = makeVkStruct();
-	b.accelerationStructure = VK_TRUE;
-	caps.addUpdateFeature(b);
-	//caps.addUpdateFeatureIf(&VkPhysicalDeviceAccelerationStructureFeaturesKHR::accelerationStructure)
-	//	.checkSupported("accelerationStructure");
-	caps.addExtension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);// .checkSupported();
+	auto accelerationStructure = &VkPhysicalDeviceAccelerationStructureFeaturesKHR::accelerationStructure;
+	caps.addUpdateFeatureIf(accelerationStructure).checkSupported("accelerationStructure");
+	caps.addExtension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME).checkSupported();
 
-	caps.addExtension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);// .checkSupported();
-	caps.addExtension(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME).checkSupported();
-	caps.addExtension(VK_KHR_SPIRV_1_4_EXTENSION_NAME).checkSupported();
+	if (vk_api_version < VK_API_VERSION_1_2)
+	{
+		auto bufferDeviceAddress = &VkPhysicalDeviceBufferDeviceAddressFeaturesEXT::bufferDeviceAddress;
+		caps.addUpdateFeatureIf(bufferDeviceAddress).checkSupported("bufferDeviceAddress");
+		caps.addExtension(VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME).checkSupported();
+
+		caps.addUpdateFeature<VkPhysicalDeviceDescriptorIndexingFeatures>();
+	}
+	else
+	{
+		auto bufferDeviceAddress = &VkPhysicalDeviceVulkan12Features::bufferDeviceAddress;
+		caps.addUpdateFeatureIf(bufferDeviceAddress).checkSupported("bufferDeviceAddress");
+		// Validation Error : [VUID - VkDeviceCreateInfo - pNext - 04748] | MessageID = 0x78c434d4
+		// vkCreateDevice() : pCreateInfo->pNext chain includes VkPhysicalDeviceVulkan12Features with
+		// bufferDeviceAddress set to VK_TRUE and ppEnabledExtensionNames contains VK_EXT_buffer_device_address.
+		// The Vulkan spec states : If the pNext chain includes a VkPhysicalDeviceVulkan12Features structure
+		// and VkPhysicalDeviceVulkan12Features::bufferDeviceAddress is VK_TRUE, ppEnabledExtensionNames must
+		// not contain VK_EXT_buffer_device_address.
+
+		auto descriptorIndexing = &VkPhysicalDeviceVulkan12Features::descriptorIndexing;
+		caps.addUpdateFeatureIf(descriptorIndexing).checkSupported("descriptorIndexing");
+	}
+
 	caps.addExtension(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME).checkSupported();
-
-	caps.addUpdateFeatureIf(&VkPhysicalDeviceBufferDeviceAddressFeaturesEXT::bufferDeviceAddress)
-		.checkSupported("bufferDeviceAddress");
-	caps.addExtension(VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME).checkSupported();
 
 	caps.addUpdateFeatureIf(&VkPhysicalDeviceSynchronization2FeaturesKHR::synchronization2)
 		.checkSupported("synchronization2");
 	caps.addExtension(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME).checkSupported();
 
-	caps.addUpdateFeature<VkPhysicalDeviceDescriptorIndexingFeatures>();
-	
-	/*
-	caps.addUpdateFeatureIf(&VkPhysicalDeviceShaderFloatControls2Features::shaderFloatControls2);
-
-	caps.addUpdateFeatureIf(&VkPhysicalDeviceVulkan12Features::bufferDeviceAddress)
-		.checkSupported("bufferDeviceAddress");
-	caps.addUpdateFeatureIf(&VkPhysicalDeviceVulkan12Features::shaderFloa
-	vk12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-	vk12.bufferDeviceAddress = VK_TRUE;
-	vk12.shaderFloatControls = VK_TRUE;
-	*/
+	caps.addExtension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);// .checkSupported();
+	caps.addExtension(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME).checkSupported();
+	caps.addExtension(VK_KHR_SPIRV_1_4_EXTENSION_NAME).checkSupported();
 }
 
 ZAccelerationStructureGeometry::ZAccelerationStructureGeometry()

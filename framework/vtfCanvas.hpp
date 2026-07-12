@@ -40,6 +40,7 @@ struct CanvasStyle
 	VkFormatFeatureFlags	surfaceFormatFlags;
 	uint32_t				acquirableImageCount;
 	bool					submitRenderWithFence;
+    VkPresentModeKHR        preferredPresentModes[3];
 };
 
 struct CanvasContext
@@ -101,6 +102,7 @@ public:
 		add_cref<uint32_t>			framebufferCount;
 		add_cref<uint32_t>			refreshCount;
 		add_cref<ZRenderPass>		renderPass;	// accessible after recreation
+        add_cref<VkPresentModeKHR>  presentMode;
 		void recreate (ZRenderPass rp, uint32_t acquirableImageCount, uint32_t hintWidth = 0, uint32_t hintHeight = 0, bool force = false);
 		add_cref<bool> recreateFlag;
 	private:
@@ -108,6 +110,7 @@ public:
 		void createFramebuffers (uint32_t minImageCount, ZRenderPass rp, VkImageUsageFlags imageUsages);
 		void destroyFramebuffers ();
 		void resetRecreateFlag () { m_recreateFlag = false; }
+        auto pickPresentMode () -> VkPresentModeKHR;
 		VkSwapchainKHR				m_handle;
 		Images						m_images;
 		Framebuffers				m_framebuffers;
@@ -119,7 +122,9 @@ public:
 		ZRenderPass					m_renderPass;
 		ZImage						m_depthStencilImage;
 		ZImageView					m_depthStencilView;
-		bool						m_recreateFlag;
+        VkPresentModeKHR            m_presentMode;
+        bool                        m_presentModeAlreadySet;
+        bool						m_recreateFlag;
 	};
 
 	struct BackBuffer

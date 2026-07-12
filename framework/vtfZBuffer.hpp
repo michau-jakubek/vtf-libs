@@ -54,18 +54,34 @@ ZBuffer			createBuffer	(ZDevice device, VkFormat format, uint32_t elements,
 VkDeviceSize	computeBufferSize (VkFormat format, uint32_t imageWidth, uint32_t imageHeight,
 								   uint32_t baseMipLevel = 0u, uint32_t mipLevelCount = 1u, uint32_t layerCount = 1u);
 /**
- * @brief Create a underlying VkBuffer object and bind it to memory
+ * @brief Create an underlying VkBuffer object and bind it to memory
  * @param image			describes format, size, layers, mip levels, etc. on which the buffer will be created
  * @param usage			is a bitmask of VkBufferUsageFlagBits specifying allowed usages of the buffer
  * @param properties	is a bitmask of VkMemoryPropertyFlagBits specifying memory of the buffer
  * @param flags			is a bitmask of VkBufferCreateFlagBits specifying a creation of the buffer
- * @return
+ * @return              VkBuffer wrapped ZBuffer
  */
 ZBuffer			createBuffer	(ZImage image,
 								ZBufferUsageFlags usage = ZBufferUsageStorageFlags,
 								ZMemoryPropertyFlags properties = ZMemoryPropertyHostFlags,
 								ZBufferCreateFlags flags = ZBufferCreateFlags());
 
+/**
+ * @brief Create VkBufferView based on given ZBuffer.
+ * @param buffer    is a buffer on which the view will be created.
+ * @param offset    is an offset in bytes from the base address of the buffer.
+ * @param range     range is a size in bytes of the buffer view. If range is equal
+ *                  to VK_WHOLE_SIZE or is greater than the buffer size, the range
+ *                  from offset to the end of the buffer is used.
+ * @param flags     view creation flag, reserved for future use, must be 0.
+ * @param format    is a VkFormat describing the format of the data elements in the buffer.
+ *                  If undefined then format from buffer is used.
+ * @return          VkBufferView wrapped to ZBufferView
+ */
+ZBufferView     createBufferView    (ZBuffer buffer,
+                                    VkDeviceSize offset = 0, VkDeviceSize range = VK_WHOLE_SIZE,
+                                    VkBufferViewCreateFlags flags = VkBufferViewCreateFlags(0),
+                                    VkFormat format = VK_FORMAT_UNDEFINED);
 /**
  * @brief   Create index buffer
  * @param   device		is the logical device that creates the buffer object
@@ -81,7 +97,7 @@ ZBuffer			createBufferAndLoadFromImageFile (ZDevice device, add_cref<std::string
 ZBuffer			bufferDuplicate (ZBuffer buffer);
 void			bufferFlush		(ZBuffer buffer);
 
-VkDeviceSize	bufferReadData	(ZBuffer buffer, uint8_t* dst, const VkBufferCopy& copy);
+VkDeviceSize	bufferReadData	(ZBuffer buffer, uint8_t* dst, const VkBufferCopy& copy, VkDeviceSize suggestedBufferSize = 0u);
 VkDeviceSize	bufferReadData	(ZBuffer buffer, uint8_t* dst, VkDeviceSize size = VK_WHOLE_SIZE);
 
 VkDeviceSize	bufferGetSize		(ZBuffer buffer);
@@ -96,8 +112,62 @@ template<class X, class Cast = uint32_t> Cast bufferGetElementCount (ZBuffer buf
 	return static_cast<Cast>(bufferGetSize(buffer) / sizeof(X));
 }
 
-void			bufferWriteData (ZBuffer buffer, add_cptr<uint8_t> src, add_cref<VkBufferCopy> copy, bool flush = true);
-VkDeviceSize	bufferWriteData (ZBuffer buffer, const uint8_t* src, VkDeviceSize size);
+/**
+ * @brief Safely writes a host memory slice to a Vulkan VkBuffer with implicit bounds checking.
+ * @param buffer Target GPU wrapper buffer.
+ * @param src Source host memory pointer.
+ * @param srcIndex Starting element offset in the source buffer.
+ * @param dstIndex Starting element offset in the destination buffer.
+ * @param elementSize Size of a single element in bytes.
+ * @param srcElementCount Total capacity of the source array in elements.
+ * @param elementsToCopy Requested number of elements to transfer.
+ * @param bufferOffset Starting position in bytes in the buffer to write.
+ * @param suggestedBufferSize Optional payload in bytes. If <>0 then used, otherwise real buffer size.
+ * @return Actual number of bytes readed (clamped to safe boundaries).
+ */
+VkDeviceSize    bufferWriteData (
+    ZBuffer             buffer,
+    add_cptr<uint8_t>   src,
+    std::size_t         srcIndex,
+    std::size_t         dstIndex,
+    std::size_t         elementSize,
+    std::size_t         srcElementCount,
+    std::size_t         elementsToCopy,
+    VkDeviceSize        bufferOffset = 0u,
+    VkDeviceSize        suggestedBufferSize = 0u);
+
+/**
+ * @brief Safely reads to a host memory slice from a Vulkan VkBuffer with implicit bounds checking.
+ * @param buffer Target GPU wrapper buffer.
+ * @param dst Destinationhost memory pointer.
+ * @param dstIndex Starting element offset in the destination buffer.
+ * @param srcIndex Starting element offset in the source buffer.
+ * @param elementSize Size of a single element in bytes.
+ * @param dstElementCount Total capacity of the source array in elements.
+ * @param elementsToCopy Requested number of elements to transfer.
+ * @param bufferOffset Starting position in bytes in the buffer to read.
+ * @param suggestedBufferSize Optional payload in bytes. If <>0 then used, otherwise real buffer size.
+ * @return Actual number of bytes written (clamped to safe boundaries).
+ */
+VkDeviceSize    bufferReadData (
+    ZBuffer             buffer,
+    add_ptr<uint8_t>    dst,
+    std::size_t         dstIndex,
+    std::size_t         srcIndex,
+    std::size_t         elementSize,
+    std::size_t         dstElementCount,
+    std::size_t         elementsToCopy,
+    VkDeviceSize        bufferOffset = 0u,
+    VkDeviceSize        suggestedBufferSize = 0u);
+
+struct BufferRW
+{
+    uint32_t      srcElementIndex = 0u;
+    uint32_t      dstElementIndex = 0u;
+    uint32_t      requestedElementCount = INVALID_UINT32;
+    bool          shrinkElementCountToContainerSize = false;
+    static const  BufferRW Default;
+};
 
 template<template<class, class...> class C, class T, class... V>
 VkDeviceSize	bufferWrite (
@@ -107,33 +177,28 @@ VkDeviceSize	bufferWrite (
 	uint32_t srcIndex = 0u,
 	uint32_t count = INVALID_UINT32)
 {
-	extern VkDeviceSize bufferWriteData(
-		ZBuffer buffer,
-		const uint8_t * src,
-		std::size_t elementSize,
-		std::size_t	srcElementCount,
-		uint32_t dstIndex,
-		uint32_t srcIndex,
-		uint32_t count);
-
-	return bufferWriteData(buffer, reinterpret_cast<const uint8_t*>(source.data()),
-							sizeof(T), source.size(), dstIndex, srcIndex, count);
+    return bufferWriteData(buffer, reinterpret_cast<const uint8_t*>(source.data()),
+                            srcIndex, dstIndex, sizeof(T), source.size(), count);
 }
 
 template<class T>
-VkDeviceSize   bufferWrite (ZBuffer buffer, const T & data, uint32_t dstIndex = 0u)
+VkDeviceSize   bufferWrite (ZBuffer buffer, const T & data, uint32_t dstIndex = 0u, VkDeviceSize offset = 0u)
 {
-	extern VkDeviceSize bufferWriteData(
-		ZBuffer buffer,
-		const uint8_t * src,
-		std::size_t elementSize,
-		std::size_t	srcElementCount,
-		uint32_t dstIndex,
-		uint32_t srcIndex,
-		uint32_t count);
+    return bufferWriteData(buffer, static_cast<add_cptr<uint8_t>>(static_cast<add_cptr<void>>(&data)),
+                           0u, dstIndex, sizeof(T), 1u, 1u, offset);
+}
 
-	return bufferWriteData(buffer, static_cast<add_cptr<uint8_t>>(static_cast<add_cptr<void>>(&data)),
-							sizeof(T), dstIndex + 1u, dstIndex, 0u, 1u);
+template<template<class, class...> class C, class T, class... V>
+VkDeviceSize	bufferWrite (
+    ZBuffer buffer,
+    const C<T, V...>& source,
+    const BufferRW& rw,
+    VkDeviceSize offset = 0u)
+{
+    return bufferWriteData(buffer, reinterpret_cast<const uint8_t*>(source.data()),
+                           rw.srcElementIndex, rw.dstElementIndex,
+                           sizeof(T), source.size(),
+                           rw.requestedElementCount, offset);
 }
 
 template<class T>
@@ -146,7 +211,7 @@ VkDeviceSize	bufferFill (ZBuffer buffer, add_cref<T> value)
 template<class T, std::size_t N>
 void bufferRead (ZBuffer buffer, T (&table)[N])
 {
-	const VkDeviceSize	bufferSize	= buffer.getParam<VkDeviceSize>();
+	const VkDeviceSize	bufferSize	= bufferGetSize(buffer);
 	const uint32_t		count		= uint32_t(bufferSize / sizeof(T));
 	ASSERTMSG(count <= N, "Array size must accomodate all buffer data");
 	const VkDeviceSize	readSize	= count * sizeof(T);
@@ -162,7 +227,7 @@ VkDeviceSize bufferRead (ZBuffer buffer, T& data)
 template<class T>
 VkDeviceSize	bufferRead (ZBuffer buffer, std::vector<T>& container, uint32_t resizeElementCount = std::numeric_limits<uint32_t>::max())
 {
-	const VkDeviceSize	bufferSize		= buffer.getParam<VkDeviceSize>();
+	const VkDeviceSize	bufferSize		= bufferGetSize(buffer);
 	const uint32_t		availableCount	= static_cast<uint32_t>(bufferSize / sizeof(T));
 	if (container.size() == 0u)
 	{
@@ -172,6 +237,18 @@ VkDeviceSize	bufferRead (ZBuffer buffer, std::vector<T>& container, uint32_t res
 	uint32_t readCount = std::clamp((uint32_t)container.size(), 0u, availableCount);
 	const VkDeviceSize readSize = readCount * sizeof(T);
 	return bufferReadData(buffer, reinterpret_cast<uint8_t*>(container.data()), readSize);
+}
+
+template<class T>
+VkDeviceSize bufferRead (
+    ZBuffer buffer,
+    std::vector<T>& container,
+    const BufferRW& rw,
+    VkDeviceSize offset = 0u)
+{
+    return bufferReadData(buffer, reinterpret_cast<uint8_t*>(container.data()),
+                          rw.dstElementIndex, rw.srcElementIndex,
+                          sizeof(T), container.size(), rw.requestedElementCount, offset);
 }
 
 namespace namespace_hidden

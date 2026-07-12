@@ -150,9 +150,14 @@ template<class EntryType> void updateKnownSettings (
     add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo> specInfo, add_cref<ZSpecEntry<EntryType>> entry) {
     specInfo.addEntry(entry);
 }
-#if DESCRIPTOR_HEAP_AVAILABLE
-void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<DescriptorHeapMappings>);
+#if VK_VERSION_1_4_AVAILABLE
+void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>,
+						  ZDistType<Flags2, VkPipelineCreateFlags2> flags2);
 #endif
+#if DESCRIPTOR_HEAP_AVAILABLE
+void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, ZDescriptorHeapMappings);
+#endif
+void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<ZPipelineCreateFlags> flags);
 void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<UVec3> localSizeValues);
 void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<IVec3> localSizeIndices);
 void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, ZPipelineLayout);
@@ -184,6 +189,9 @@ void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializat
  * @param shaderModule The SPIR-V compute shader stage module to be bound to the pipeline.
  * @param params       A variable sequence of pipeline configuration components.
  * Supported types that are recognized and processed by the engine:
+ * - 'ZPipelineCreateFlags'     : Pipeline creation flags.
+ * - 'ZDistType<Flags2, VkPipelineCreateFlags2>' : Pipeline creation flags available for Vulkan Header version
+ *    yanger or equals to 1.4. Conventionaly wrapped in ZDistType<> do to flags is uint64_t type.
  * - `ZPipelineLayout`          : Traditional pipeline layout defining push constants and descriptor sets.
  * - `DescriptorHeapMappings`   : Bindless descriptor heap layouts and resource mappings (VK_EXT_descriptor_heap).
  * - `UVec3` (localSizeValues)  : Direct 3D local workgroup size dimensions (X, Y, Z).

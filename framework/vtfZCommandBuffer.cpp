@@ -146,12 +146,17 @@ void commandBufferBindDescriptorSets (ZCommandBuffer cmd, ZPipelineLayout layout
 {
 	add_ref<std::vector<ZDescriptorSetLayout>> descriptorLayouts
 		= layout.getParamRef<std::vector<ZDescriptorSetLayout>>();
-	if (uint32_t setCount = data_count(descriptorLayouts); setCount)
-	{
-		std::vector<VkDescriptorSet> sets(setCount, VK_NULL_HANDLE);
-		std::transform(descriptorLayouts.begin(), descriptorLayouts.end(), sets.begin(),
-			[](const ZDescriptorSetLayout& dsl) { return *dsl.getParam<ZDescriptorSet>(); });
 
+    std::vector<VkDescriptorSet> sets;
+    sets.reserve(descriptorLayouts.size());
+    for (auto dsl : descriptorLayouts) {
+        constexpr auto flag = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+        const auto flags = dsl.getParam<VkDescriptorSetLayoutCreateFlags>();
+        if ((flags & flag) == 0)
+            sets.push_back(*dsl.getParam<ZDescriptorSet>());
+    }
+
+    if (const uint32_t setCount = data_count(sets); setCount != 0u) {
 		add_cref<ZDeviceInterface> di = cmd.getParamRef<ZDevice>().getInterface();
 		VTF_CALL_CHECK(di.vkCmdBindDescriptorSets,
 			*cmd,
@@ -172,7 +177,7 @@ void commandBufferBindPipeline (ZCommandBuffer cmd, ZPipeline pipeline, bool bin
 
 	cmd.getParamRef<ZDevice>().getInterface().vkCmdBindPipeline(*cmd, bindingPoint, *pipeline);
 
-	if (bindDescriptorSets)
+    if (bindDescriptorSets)
 	{
 		commandBufferBindDescriptorSets(cmd, pipelineLayout, bindingPoint);
 	}
@@ -259,19 +264,22 @@ void commandBufferBindResourceHeap (
 {
 	ZDevice						device	= cmd.getParamRef<ZDevice>();
 	add_cref<ZDeviceInterface>	di		= device.getInterface();
-	ASSERTMSG(di.vkCmdBindResourceHeapEXT, "vkCmdBindResourceHeapEXT() must not be null");
+	//ASSERTMSG(di.vkCmdBindResourceHeapEXT, "vkCmdBindResourceHeapEXT() must not be null");
+	ASSERTMSG(heapBuffer.getParam<type_index_with_default>().is_same<VkBindHeapInfoEXT>(),
+		"Cannot bind non-heap buffer as heap-buffer");
 
+	/*
 	VkPhysicalDeviceDescriptorHeapPropertiesEXT dhp = makeVkStruct();
 	deviceGetPhysicalProperties2(device.getParam<ZPhysicalDevice>(), &dhp);
-
 	const VkDeviceSize alignment	= dhp.resourceHeapAlignment ? dhp.resourceHeapAlignment : VkDeviceSize(1);
 	const VkDeviceSize reservedRange = ROUNDUP(dhp.minResourceHeapReservedRange, alignment);
+	*/
 
 	VkBindHeapInfoEXT bindInfo		= makeVkStruct();
 	bindInfo.heapRange.address		= bufferGetAddress(heapBuffer);
 	bindInfo.heapRange.size			= bufferGetSize(heapBuffer);
-	bindInfo.reservedRangeOffset	= 0u;
-	bindInfo.reservedRangeSize		= reservedRange;
+	bindInfo.reservedRangeOffset	= heapBuffer.getParam<ZDistType<SizeSecond, VkDeviceSize>>();
+	bindInfo.reservedRangeSize		= heapBuffer.getParam<ZDistType<SizeThird, VkDeviceSize>>();
 
 	VTF_CALL_CHECK(di.vkCmdBindResourceHeapEXT, *cmd, &bindInfo);
 }
@@ -831,7 +839,7 @@ void commandBufferDrawIndirect (ZCommandBuffer cmd, ZBuffer buffer)
 			  "Buffer must be of type VkDrawIndirectCommand or VkDrawIndirectCommand[]");
 	ASSERTMSG((buffer.getParamRef<VkBufferCreateInfo>().usage & VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT),
 			  "Buffer must created with usage bit VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT set");
-	const VkDeviceSize size	= buffer.getParam<VkDeviceSize>();
+	const VkDeviceSize size = bufferGetSize(buffer);
 	add_cref<ZDeviceInterface> di = cmd.getParam<ZDevice>().getInterface();
 	VTF_CALL_CHECK(di.vkCmdDrawIndirect, *cmd, *buffer, 0u, uint32_t(size / sizeof(VkDrawIndirectCommand)),
 										uint32_t(sizeof(VkDrawIndirectCommand)));
@@ -845,7 +853,7 @@ void commandBufferDrawIndexedIndirect (ZCommandBuffer cmd, ZBuffer buffer)
 			  "Buffer must be of type VkDrawIndexedIndirectCommand or VkDrawIndexedIndirectCommand[]");
 	ASSERTMSG((buffer.getParamRef<VkBufferCreateInfo>().usage & VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT),
 			  "Buffer must created with usage bit VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT set");
-	const VkDeviceSize size	= buffer.getParam<VkDeviceSize>();
+	const VkDeviceSize size = bufferGetSize(buffer);
 	add_cref<ZDeviceInterface> di = cmd.getParam<ZDevice>().getInterface();
 	VTF_CALL_CHECK(di.vkCmdDrawIndexedIndirect, *cmd, *buffer, 0u, uint32_t(size / sizeof(VkDrawIndexedIndirectCommand)),
 												uint32_t(sizeof(VkDrawIndexedIndirectCommand)));

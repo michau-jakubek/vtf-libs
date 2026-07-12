@@ -4,7 +4,7 @@
 #include "vtfZDeletable.hpp"
 #include "vtfTemplateUtils.hpp"
 #include "vtfRTShaderCollection.hpp"
-
+#include "vtfZSpecializationInfo.hpp"
 
 #include <array>
 #include <memory>
@@ -119,30 +119,37 @@ std::is_void_v<X> ? std::min<size_t>(0, RegionDataSizeImpl<X>) : std::max<size_t
 struct RTPipelineSettings;
 std::shared_ptr<RTPipelineSettings> makeRTPipelineSettings ();
 
-void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<PipelineShaderGroupOrder> order);
+void updateKnownSettings (add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<PipelineShaderGroupOrder>);
 
-// Wrapper allowing extra VkPipelineCreateFlags (e.g. VK_PIPELINE_CREATE_RAY_TRACING_OPACITY_MICROMAP_BIT_EXT)
-// to be forwarded to createRayTracingPipeline() through the variadic settings mechanism.
-struct RTPipelineCreateFlags
-{
-	VkPipelineCreateFlags flags;
-};
-void updateKnownSettings (add_ref<RTPipelineSettings> settings, add_cref<RTPipelineCreateFlags> createFlags);
+void updateKnownSettings (add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo>, ZPipelineLayout);
+void updateKnownSettings (add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo>, ZPipelineCreateFlags);
+void updateKnownSettings (add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<ZSpecializationInfo>);
+template<class EntryType> inline void updateKnownSettings(
+	add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo> specInfo, add_cref<ZSpecEntry<EntryType>> entry) {
+	specInfo.addEntry(entry);
+}
+#if VK_VERSION_1_4_AVAILABLE
+void updateKnownSettings (add_ref<RTPipelineSettings> s, add_ref<ZSpecializationInfo>,
+						  ZDistType<Flags2, VkPipelineCreateFlags2> flags2);
+#endif
+#if DESCRIPTOR_HEAP_AVAILABLE
+void updateKnownSettings (add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo>, ZDescriptorHeapMappings);
+#endif
 
 // end of template recursion
-void updateSettings (add_ref<RTPipelineSettings>);
+void updateSettings (add_ref<RTPipelineSettings>, add_ref<ZSpecializationInfo>);
 
 template<class Y, class... X>
-void updateSettings (add_ref<RTPipelineSettings> settings, Y&& param, X&&... params)
+void updateSettings (add_ref<RTPipelineSettings> settings, add_ref<ZSpecializationInfo> specInfo, Y&& param, X&&... params)
 {
-	updateKnownSettings(settings, std::forward<Y>(param));
-	updateSettings(settings, std::forward<X>(params)...);
+	updateKnownSettings(settings, specInfo, std::forward<Y>(param));
+	updateSettings(settings, specInfo, std::forward<X>(params)...);
 }
 
 ZPipeline createRayTracingPipeline (
-	ZPipelineLayout layout,
 	add_cref<std::vector<ZShaderModule>> rtShaders,
-	add_cptr<RTPipelineSettings> pSettings);
+	add_cptr<RTPipelineSettings> pSettings,
+	add_ref<ZSpecializationInfo> zSpecInfo);
 } // namespace rtdetails
 
 namespace vtf
@@ -150,14 +157,14 @@ namespace vtf
 
 template<class... X>
 ZPipeline createRayTracingPipeline(
-	ZPipelineLayout layout,
 	add_cref<std::vector<ZShaderModule>> rtShaders,
 	X&&... params)
 {
 	MULTI_UNREF(params...);
+	ZSpecializationInfo specInfo;
 	auto settings = rtdetails::makeRTPipelineSettings();
-	rtdetails::updateSettings(*settings, std::forward<X>(params)...);
-	return rtdetails::createRayTracingPipeline(layout, rtShaders, settings.get());
+	rtdetails::updateSettings(*settings, specInfo, std::forward<X>(params)...);
+	return rtdetails::createRayTracingPipeline(rtShaders, settings.get(), specInfo);
 }
 
 VkPhysicalDeviceRayTracingPipelinePropertiesKHR getRTpipelineProperties(ZDevice device);

@@ -1,6 +1,7 @@
 #include "vtfBacktrace.hpp"
 #include "vtfZBarriers2.hpp"
 #include "vtfZImage.hpp"
+#include "vtfZBuffer.hpp"
 
 namespace vtf
 {
@@ -54,7 +55,7 @@ ZBufferMemoryBarrier2::ZBufferMemoryBarrier2 (ZBuffer buffer,	Access srcAccess, 
 	barrier.dstQueueFamilyIndex	= VK_QUEUE_FAMILY_IGNORED;
 	barrier.buffer				= *buffer;
 	barrier.offset				= 0u;
-	barrier.size				= buffer.getParam<VkDeviceSize>();
+	barrier.size				= bufferGetSize(buffer);
 }
 
 VkBufferMemoryBarrier2 ZBufferMemoryBarrier2::operator ()() const
