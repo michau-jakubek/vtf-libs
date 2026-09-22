@@ -8,6 +8,7 @@
 #include "vtfZInstanceDeviceInterface.hpp"
 #include "vtfDebugMessenger.hpp"
 #include "vtfZPipeline.hpp"
+#include "vtfDSBMgr.hpp"
 
 #include <iterator>
 #include <sstream>
@@ -267,5 +268,30 @@ add_cptr<VkDescriptorSetAndBindingMappingEXT> ZDescriptorHeapMappings::getMappin
 std::size_t ZDescriptorHeapMappings::getMappingCount() const
 {
 	return getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>().size();
+}
+void ZDescriptorHeapMappings::print (
+    add_ref<std::ostream> str,
+    void (*writer)(add_ref<std::ostream>,
+                   add_cref<VkDescriptorSetAndBindingMappingEXT>,
+                   size_t index, uint32_t indent)) const
+{
+    add_cref<std::vector<VkDescriptorSetAndBindingMappingEXT>> bindings =
+        getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>();
+    str << "std::vector<VkDescriptorSetAndBindingMappingEXT> bindings, size=" << bindings.size() << " {\n";
+    for (size_t i = 0; i < bindings.size(); ++i)
+    {
+        add_cref<VkDescriptorSetAndBindingMappingEXT> b = bindings[i];
+        str << "  bindings[" << i << "] {\n";
+        str << "    descriptorSet:   " << b.descriptorSet << "\n";
+        str << "    firstBinding:    " << b.firstBinding << "\n";
+        str << "    bindingCount:    " << b.bindingCount << "\n";
+        str << "    heapOffset:      " << b.sourceData.constantOffset.heapOffset << "\n";
+        str << "    heapArrayStride: " << b.sourceData.constantOffset.heapArrayStride << "\n";
+        if (writer) {
+            (*writer)(str, b, i, 4);
+        }
+        str << "  };\n";
+    }
+    str << "};\n";
 }
 #endif

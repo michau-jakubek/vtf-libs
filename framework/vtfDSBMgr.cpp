@@ -7,6 +7,7 @@
 #include "vtfTemplateUtils.hpp"
 #include "vtfZCommandBuffer.hpp"
 #include "vtfCopyUtils.hpp"
+
 #include <vulkan/vulkan_to_string.hpp>
 #include <iostream>
 
@@ -92,12 +93,13 @@ template<class X> void vector_from_initializer_unique_list (std::initializer_lis
 
 bool descriptorTypeOnVector (const VkDescriptorType type, add_cref<std::vector<VkDescriptorType>> list)
 {
-	ASSERTMSG(list.size(), "Mutable type list must not be empty");
+    // TODO: ASSERTMSG(list.size(), "Mutable type list must not be empty");
 	return list.end() != std::find(list.begin(), list.end(), type);
 }
+
 bool descriptorTypeOnList (const VkDescriptorType type, std::initializer_list<VkDescriptorType> list)
 {
-	ASSERTMSG(list.size(), "Mutable type list must not be empty");
+    // TODO: ASSERTMSG(list.size(), "Mutable type list must not be empty");
 	return list.end() != std::find(list.begin(), list.end(), type);
 }
 
@@ -1312,6 +1314,39 @@ ZBufferView ZTexelBuffer<VK_FORMAT_UNDEFINED>::createView (
     VkDeviceSize offset, VkDeviceSize range, VkBufferViewCreateFlags flags)
 {
     return createBufferView(buffer, offset, range, flags, format);
+}
+
+#undef MAGIC_ENUM_RANGE_MIN
+#undef MAGIC_ENUM_RANGE_MAX
+#define MAGIC_ENUM_RANGE_MIN 0
+#define MAGIC_ENUM_RANGE_MAX 0x7FFFFFFF
+
+static_assert(VK_DESCRIPTOR_TYPE_MAX_ENUM == 0x7FFFFFFF, "???");
+
+std::vector<VkDescriptorType> makeDescriptorTypeVector()
+{
+    constexpr VkDescriptorType types[] {
+        VK_DESCRIPTOR_TYPE_SAMPLER,
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER,
+        VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,
+        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
+        VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+        VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK,
+        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV,
+        VK_DESCRIPTOR_TYPE_SAMPLE_WEIGHT_IMAGE_QCOM,
+        VK_DESCRIPTOR_TYPE_BLOCK_MATCH_IMAGE_QCOM,
+        VK_DESCRIPTOR_TYPE_TENSOR_ARM,
+        VK_DESCRIPTOR_TYPE_MUTABLE_EXT,
+        VK_DESCRIPTOR_TYPE_PARTITIONED_ACCELERATION_STRUCTURE_NV,
+    };
+    return std::vector<VkDescriptorType>(std::begin(types), std::end(types));
 }
 
 } // namespace vtf

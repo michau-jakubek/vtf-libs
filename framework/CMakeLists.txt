@@ -21,6 +21,7 @@ set(framework_files
 	vtfBacktrace.hpp
 	vtfCUtils.cpp
 	vtfCUtils.hpp
+    vtfIotaUtils.hpp
 	vtfStrictTemplates.hpp
 	vtfVkUtils.hpp
 	vtfVkUtils.cpp

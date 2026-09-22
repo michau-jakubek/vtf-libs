@@ -230,10 +230,15 @@ public:
     // Implementation in framework/vtfDSBMgrDescriptorHeap.cpp
     static constexpr VkDescriptorMappingSourceEXT DefHeapMapping =
                                         VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT;
-    ZDescriptorHeapMappings     getDescriptorHeapMappings (uint32_t descriptorSet = 0u,
+    ZDescriptorHeapMappings     getDescriptorHeapMappings (
+                                        VkDescriptorType resourceType = VK_DESCRIPTOR_TYPE_MAX_ENUM,
+                                        add_cref<std::vector<VkDescriptorType>> otherResourceTypes = {},
+                                        bool includeORexpect = true,
+                                        uint32_t descriptorSet = 0u,
                                         VkDescriptorMappingSourceEXT source = DefHeapMapping,
                                         VkDeviceSize baseOffset = 0) const;
     struct HeapOffset           {
+                                    VkDescriptorType type;
                                     uint32_t binding, offset;
                                     friend add_ref<std::ostream> operator<<(add_ref<std::ostream>, add_cref<HeapOffset>);
                                 };
@@ -497,6 +502,8 @@ uint32_t DescriptorSetBindingManager::addArrayBinding(
     return addArrayBinding(bufferViews, texel.storageORuniform
                                         ? VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER
                                         : VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, stageFlags, bindingFlags);}
+
+std::vector<VkDescriptorType> makeDescriptorTypeVector();
 
 } // namespace vtf
 

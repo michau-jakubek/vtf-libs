@@ -724,10 +724,17 @@ struct ZDescriptorHeapMappings : public
 	VkDescriptorMappingSourceEXT, uint32_t /*descriptorSet*/,
 	VkDeviceSize /*baseOffset*/>
 {
-	ZDescriptorHeapMappings(VkDescriptorMappingSourceEXT source, uint32_t descriptorSet, VkDeviceSize baseOffset);
+    ZDescriptorHeapMappings (
+        VkDescriptorMappingSourceEXT source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT,
+        uint32_t descriptorSet = 0,
+        VkDeviceSize baseOffset = 0);
 	add_cref<VkDescriptorSetAndBindingMappingEXT> operator[](uint32_t) const;
 	add_cptr<VkDescriptorSetAndBindingMappingEXT> getMappings() const;
 	std::size_t getMappingCount() const;
+    void print(add_ref<std::ostream>,
+               void (*writer)(add_ref<std::ostream>,
+                              add_cref<VkDescriptorSetAndBindingMappingEXT>,
+                              size_t index, uint32_t indent) = nullptr) const;
 };
 #endif
 

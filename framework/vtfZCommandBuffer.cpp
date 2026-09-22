@@ -291,7 +291,6 @@ void commandBufferPushData (
 	std::size_t		size)
 {
 	add_cref<ZDeviceInterface>	di = cmd.getParamRef<ZDevice>().getInterface();
-	ASSERTMSG(di.vkCmdPushDataEXT, "vkCmdPushDataEXT() must not be null");
 
 	VkPushDataInfoEXT info	= makeVkStruct();
 	info.offset				= offset;
