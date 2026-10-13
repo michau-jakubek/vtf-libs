@@ -107,8 +107,9 @@ void vtfDestroyCommandPool(void_cptr obj, VkDevice device, VkCommandPool pool, c
 	VTF_CALL_CHECK(di.vkDestroyCommandPool, device, pool, callbacks);
 }
 
-void freeCommandBuffer(void_cptr obj, VkDevice device, VkCommandBuffer buffer, VkCommandPool pool)
+void freeCommandBuffer(void_cptr obj, VkDevice device, VkCommandBuffer buffer, VkCommandPool pool, VkBool32 undeletable)
 {
+	if (undeletable) return;
 	add_cref<ZDeviceInterface> di = reinterpret_cast<add_cptr<ZDevice>>(obj)->getInterface();
 	VTF_CALL_CHECK(di.vkFreeCommandBuffers, device, pool, 1u, &buffer);
 }
@@ -241,57 +242,3 @@ void vtfDestroyQueryPool(void_cptr obj, VkDevice dev, VkQueryPool qp, const VkAl
 	add_cref<ZDeviceInterface> di = reinterpret_cast<add_cptr<ZDevice>>(obj)->getInterface();
 	VTF_CALL_CHECK(di.vkDestroyQueryPool, dev, qp, cbs);
 }
-
-#if DESCRIPTOR_HEAP_AVAILABLE
-void freeHeapMappings(add_ptr<ZDescriptorHeapMappings>) {}
-ZDescriptorHeapMappings::ZDescriptorHeapMappings(
-	VkDescriptorMappingSourceEXT source, uint32_t descriptorSet, VkDeviceSize baseOffset)
-{
-	[this](add_ptr<add_ptr<ZDescriptorHeapMappings>> pp) { *pp = this; }(setter());
-	setParam<VkDescriptorMappingSourceEXT>(source);
-	setParam<VkDeviceSize>(baseOffset);
-	setParam<uint32_t>(descriptorSet);
-}
-add_cref<VkDescriptorSetAndBindingMappingEXT> ZDescriptorHeapMappings::operator[](uint32_t index) const
-{
-	ASSERTMSG(has_handle() && getMappingCount(),
-		"Mappings must have a handle and at least one binding-mapping element");
-	ASSERTMSG(index < getMappingCount(),
-		"Index (", index, ") out of bounds (", getMappingCount(), ").");
-	return getMappings()[index];
-}
-add_cptr<VkDescriptorSetAndBindingMappingEXT> ZDescriptorHeapMappings::getMappings() const
-{
-	//add_cref<std::vector<VkDescriptorSetAndBindingMappingEXT>> mappings =
-	return getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>().data();
-}
-std::size_t ZDescriptorHeapMappings::getMappingCount() const
-{
-	return getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>().size();
-}
-void ZDescriptorHeapMappings::print (
-    add_ref<std::ostream> str,
-    void (*writer)(add_ref<std::ostream>,
-                   add_cref<VkDescriptorSetAndBindingMappingEXT>,
-                   size_t index, uint32_t indent)) const
-{
-    add_cref<std::vector<VkDescriptorSetAndBindingMappingEXT>> bindings =
-        getParamRef<std::vector<VkDescriptorSetAndBindingMappingEXT>>();
-    str << "std::vector<VkDescriptorSetAndBindingMappingEXT> bindings, size=" << bindings.size() << " {\n";
-    for (size_t i = 0; i < bindings.size(); ++i)
-    {
-        add_cref<VkDescriptorSetAndBindingMappingEXT> b = bindings[i];
-        str << "  bindings[" << i << "] {\n";
-        str << "    descriptorSet:   " << b.descriptorSet << "\n";
-        str << "    firstBinding:    " << b.firstBinding << "\n";
-        str << "    bindingCount:    " << b.bindingCount << "\n";
-        str << "    heapOffset:      " << b.sourceData.constantOffset.heapOffset << "\n";
-        str << "    heapArrayStride: " << b.sourceData.constantOffset.heapArrayStride << "\n";
-        if (writer) {
-            (*writer)(str, b, i, 4);
-        }
-        str << "  };\n";
-    }
-    str << "};\n";
-}
-#endif

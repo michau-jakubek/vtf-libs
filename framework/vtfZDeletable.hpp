@@ -397,7 +397,7 @@ enum ZDistName
 	LayoutIdentifier, PrimitiveRestart,
 	Count, Offset, Stride, SizeFirst, SizeSecond, SizeThird,
 	SomeZero, SomeOne, SomeTwo, SomeThree, Flags, Flags2,
-	VtfVer, ApiVer, VulkanVer, SpirvVer,
+	VtfVer, ApiVer, VulkanVer, SpirvVer, FullSubgroups,
 	QueueFamilyIndex, QueueIndex, QueueFlags,
 	CullModeFlags, DepthTestEnable, DepthWriteEnable, StencilTestEnable,
 	DepthMinBounds, DepthMaxBounds,
@@ -527,10 +527,13 @@ typedef ZDeletable<VkCommandPool,
 	ZQueue>
 ZCommandPool;
 
-void freeCommandBuffer(void_cptr, VkDevice, VkCommandBuffer, VkCommandPool);
+void freeCommandBuffer(void_cptr, VkDevice, VkCommandBuffer, VkCommandPool, VkBool32);
 typedef ZDeletable<VkCommandBuffer,
 	decltype(&freeCommandBuffer), &freeCommandBuffer,
-	swizzle_four_params, ZDeletableBase, ZDevice, ZCommandPool, bool>
+	// ZDevice const*, VkDevice, VkCommandBuffer, VkCommandPool, Undeletable
+	std::integer_sequence<int, -DontDereferenceParamOffset, 0, -1, 1, 2>, ZDeletableBase,
+	ZDevice, ZCommandPool, ZDistType<Undeletable, VkBool32>,
+	bool, OnZDeletableDestroing>
 ZCommandBuffer;
 
 void vtfDestroyFence(void_cptr, VkDevice, VkFence, const VkAllocationCallbacks*);
@@ -559,10 +562,13 @@ typedef ZDeletable<VkDeviceMemory,
 ZDeviceMemory;
 
 void vtfDestroyImage(void_cptr, VkDevice, VkImage, const VkAllocationCallbacks*);
+constexpr uint32_t ZImageMaxLayers = 3;
+constexpr uint32_t ZImageMaxLevels = 12;
 typedef ZDeletable<VkImage,
 	decltype(&vtfDestroyImage), &vtfDestroyImage,
 	swizzle_four_params, ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
-	VkImageCreateInfo, ZDeviceMemory, VkDeviceSize>
+	VkImageCreateInfo, ZDeviceMemory, VkDeviceSize,
+	std::array<VkImageLayout, (ZImageMaxLayers * ZImageMaxLevels)>>
 ZImage;
 
 void vtfDestroyImageView(void_cptr, VkDevice, VkImageView, const VkAllocationCallbacks*);
@@ -713,30 +719,6 @@ typedef ZDeletable<VkQueryPool,
 	swizzle_four_params, ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
 	uint32_t>
 ZQueryPool;
-
-#if DESCRIPTOR_HEAP_AVAILABLE
-void freeHeapMappings(add_ptr<struct ZDescriptorHeapMappings>);
-struct ZDescriptorHeapMappings : public
-	ZDeletable<add_ptr<ZDescriptorHeapMappings>,
-	decltype(&freeHeapMappings), &freeHeapMappings,
-	swizzle_one_param, ZDeletableBase,
-	std::vector<VkDescriptorSetAndBindingMappingEXT>,
-	VkDescriptorMappingSourceEXT, uint32_t /*descriptorSet*/,
-	VkDeviceSize /*baseOffset*/>
-{
-    ZDescriptorHeapMappings (
-        VkDescriptorMappingSourceEXT source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_CONSTANT_OFFSET_EXT,
-        uint32_t descriptorSet = 0,
-        VkDeviceSize baseOffset = 0);
-	add_cref<VkDescriptorSetAndBindingMappingEXT> operator[](uint32_t) const;
-	add_cptr<VkDescriptorSetAndBindingMappingEXT> getMappings() const;
-	std::size_t getMappingCount() const;
-    void print(add_ref<std::ostream>,
-               void (*writer)(add_ref<std::ostream>,
-                              add_cref<VkDescriptorSetAndBindingMappingEXT>,
-                              size_t index, uint32_t indent) = nullptr) const;
-};
-#endif
 
 #endif // __VTF_ZDELETABLE_HPP_INCLUDED__
  

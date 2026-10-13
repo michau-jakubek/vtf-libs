@@ -636,7 +636,8 @@ uint32_t frameBufferTransitAttachments (
                 "Framebuffer image format (", formatGetString(imageGetFormat(image)), ") and "
                 "renderpass attachment description (", formatGetString(descriptions[i].format), ") "
                 "at index (", i, ")");
-            imageResetLayout(image, (initialLayout.value() ? descriptions[i].initialLayout : descriptions[i].finalLayout));
+            //imageResetLayout(image, (initialLayout.value() ? descriptions[i].initialLayout : descriptions[i].finalLayout));
+            imageResetLayout(attachments[i], (initialLayout.value() ? descriptions[i].initialLayout : descriptions[i].finalLayout));
         }
 
         return attachmentCount;
@@ -656,7 +657,8 @@ uint32_t frameBufferTransitAttachments (
             "Framebuffer image format (", formatGetString(imageGetFormat(image)), ") and "
             "renderpass attachment description (", formatGetString(rpa.format), ") "
             "at index (", rpr.first, ")");
-        imageResetLayout(image, rpr.second);
+        //imageResetLayout(image, rpr.second);
+        imageResetLayout(attachments[realIndex], rpr.second);
 
         processedAttachments = processedAttachments + 1u;
     }

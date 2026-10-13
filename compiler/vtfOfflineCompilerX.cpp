@@ -164,6 +164,7 @@ std::vector<char> compileShader (
     add_cref<std::string>           shaderCode,
     VkShaderStageFlagBits           shaderStage,
     add_cref<std::string>           entryPoint,
+    add_cref<std::string>           preamble,
     bool                            isGlsl,
     bool                            enableValidation,
     add_cref<std::string>           validationOptions,
@@ -193,6 +194,7 @@ std::vector<char> compileShader (
         shader.setEnvClient(glslang::EShClientVulkan, vulkanVerToShTargetCliVer(vulkanVer));
         shader.setSourceEntryPoint(entryPoint.c_str());
         shader.setEntryPoint(entryPoint.c_str());
+        shader.setPreamble(preamble.c_str());
 
         progressRecorder.stamp("Before glslang::TShader::parse()");
         if (!shader.parse(getDefaultTBuiltInResource(), codeVersion, false, messages)) {

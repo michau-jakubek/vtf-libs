@@ -1,0 +1,81 @@
+Praca z renderpassami
+=====================
+
+VTF posiada własną klasę ZRenderPass, wrapującą vulkanowe VkRenderpass.
+
+W celu utworzenia imstancji ZRenderPass należy uzyć funkcji:
+
+#include "vtfZRenderPass.hpp"
+template<class SubpassDescOrDep, class... SubpassDescsOrDeps>
+ZRenderPass createRenderPass (
+	ZDevice device, ZAttachmentPool pool,
+	SubpassDescOrDep const& dd, SubpassDescsOrDeps const&... others);
+
+Parametry:
+    device - współdzielony obiekt urządzenia logicznego
+	pool   - współdzielony obiekt ZAttachmentPool
+	dd     - co najmniej jeden współdzielony obiekt ZSubpassDescription
+             lub referencja do struktury ZSubpassDependecy
+    others - więcej argumentów typu jak w opisie parametru dd
+
+Notka: ZSubpassDescripton reprezentuje opis kolejnego subpassu
+       w definiowanym renderpasie, natomiast ZSubpassDependency
+	   zależności między subpassami w renderpasie. Przełączanie
+	   się między kolejnymi subpassami odbywa się automatycznie,
+	   ale o tym później.
+
+Klasa ZAttachmentPool - obiekt wspódzielony
+===========================================
+Oprócz wielu metod jakie posiada ta klasa na uwagę zasługuje
+konstruktor tej klasy:
+
+ZAttachmentPool (add_cref<std::vector<RPA>> list);
+
+Przyjmuje on jako parametr listę lekkich struktur RPA (RenderPassAttachment)
+w postaci referencji do wektora STL tych struktur. Attachmenty w przekazywanym
+wektorze wylądują w takiej samej kolejności w tworzonym framebuforze.
+Sama struktura RPA wywodzi się z vulkanowej struktury VkAttachmentDescripton2.
+
+Konstrutory struktury RPA:
+	RPA(AttachmentDesc desc, VkFormat format, VkClearValue clearValue,
+		VkImageLayout initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+		VkImageLayout finalLayout = VK_IMAGE_LAYOUT_MAX_ENUM,
+		VkImageUsageFlags additionalUsage = 0);
+	RPA(AttachmentDesc desc, VkFormat format,
+		VkSampleCountFlagBits samples, VkClearValue clearValue,
+		VkImageLayout initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+		VkImageLayout finalLayout = VK_IMAGE_LAYOUT_MAX_ENUM,
+		VkImageUsageFlags additionalUsage = 0);
+	RPA(AttachmentDesc desc, uint32_t otherRpaIndex);
+
+finalLayout - jeśli jest MAX_ENUM, to zostanie zastąpiony na
+  VK_IMAGE_LAYOUT_(COLOR|DEPTH)_ATTACHMENT_OPTIMAL, w zależności
+  czy mamy do czynienia z kolorem, czy buforem głębokości.
+
+Poza oczywistymi parametrami konstruktorów należy omówić parametr
+desc typu AttachmentDesc oraz działanie ostatniego z konstruktorów.
+
+#include "vtfZPipeline.hpp"
+enum AttachmentDesc { Presentation, Color, DeptStencil, Resolve, Input, Undefined };
+
+Typ attachmentu, Presentaion jest specjalnym typem, który informuje framework, że
+ten attachment będzie używany jako swapchain image. W przypadku renderpassa, który
+posiada załącznik typu Presentation i używania w pętli bufora komend, programista
+nie powinien wiązać tego załącznika z żadnym zasobem ZImageView. Podczas tworzenia
+lub przebudowywania obiektu Swapchain tworzony jest framebuffer, w którym na indeksie
+będzie znajdował się obiekt ZImageView skojarzony ze swapchain image. Tylko pierwsze
+wsytąpienie Presentation jest traktowane jak swapchain image. Każde kolejne wystąpienie
+zostanie potraktowane jak zwykły Color. W przypadku renderpassa nieprzekazywanego
+do pętli komend, załącznik taki musi być powiązany jawnie z obiektem ZImageView
+przekazywanym do funkcji createFramebuffer(...). Liczby załączników w renderpasie
+i we framebuforze muszą się zgadzać.
+
+Ostatni z wymienionych konstruktorów struktury RPA pozwala utworzyć instancję RPA
+z parametrami format, samples, clearValue, initialLayout, finalLayout i additionalUsage
+takimi samymi jak RPA, które znajdzie się na liście przekazywanej do konstruktora
+ZAttachmentPool pod indeksem otherRpaIndex. Zakłada się, iż otherRpaIndex będzie
+się odwoływał do istniejącego indeksu i nie będzie tworzył cyklicznych odwołań.
+
+Przykład: TODO
+
+

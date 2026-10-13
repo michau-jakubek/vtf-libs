@@ -820,4 +820,39 @@ Vec4 BufferTexelAccess_::asColor (VkFormat format, uint32_t x, uint32_t y, uint3
 
 } // namespace_hidden
 
+template<VkFormat VulkanFormat>
+struct ZTexelBuffer;
+
+ZBuffer ZTexelBuffer<VK_FORMAT_UNDEFINED>::allocate(
+	ZDevice device, VkFormat format,
+	bool storage, uint32_t elems,
+	ZBufferUsageFlags addUsageFlags, ZBufferCreateFlags createFlags, ZMemoryPropertyFlags props)
+{
+	ZBufferUsageFlags usage(storage
+		? VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT
+		: VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT);
+	usage |= addUsageFlags;
+	return createBuffer(device, format, elems, usage, props, createFlags);
+}
+
+ZBufferView ZTexelBuffer<VK_FORMAT_UNDEFINED>::createView(
+	ZBuffer buffer, VkFormat format,
+	VkDeviceSize offset, VkDeviceSize range, VkBufferViewCreateFlags flags)
+{
+	return createBufferView(buffer, offset, range, flags, format);
+}
+
+std::pair<VkDeviceSize, VkDeviceSize> ZTexelBuffer<VK_FORMAT_UNDEFINED>::calcBufferSize (
+	ZDevice device, VkFormat format, uint32_t elemCount, uint32_t bufferCount)
+{
+	const VkDeviceSize pixelSize = formatGetInfo(format).pixelByteSize;
+	const auto align = deviceGetPhysicalLimits(device).minTexelBufferOffsetAlignment;
+	VkDeviceSize size = ROUNDUP(pixelSize, align);
+	for (uint32_t buffer = 0; buffer < bufferCount; ++buffer)
+	{
+		size += ROUNDUP(elemCount * pixelSize, align);
+	}
+	return { size, align };
+}
+
 } // namespace vtf

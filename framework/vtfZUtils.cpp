@@ -94,17 +94,27 @@ ZShaderModule createShaderModule (
 								{ INVALID_UINT32, INVALID_UINT32, INVALID_UINT32, INVALID_UINT32 });
 }
 
-ZFramebuffer createFramebuffer (ZRenderPass renderPass, add_cref<VkExtent2D> size,
-								const std::vector<ZImageView>& attachments, uint32_t viewCount)
+ZFramebuffer createFramebuffer (
+	ZRenderPass renderPass, add_cref<VkExtent2D> size,
+	add_cref<std::vector<ZImageView>> attachments, uint32_t viewCount)
 {
-	return createFramebuffer(renderPass, size.width, size.height, attachments, viewCount);
+	const decltype(span::span_max) nomralizedCount = INVALID_UINT32 == viewCount ? span::span_max : viewCount;
+	return createFramebuffer(renderPass, size, span::make_span(attachments, nomralizedCount));
 }
 
-ZFramebuffer createFramebuffer (ZRenderPass renderPass, uint32_t width, uint32_t height,
-								const std::vector<ZImageView>& attachments, uint32_t viewCount)
+ZFramebuffer createFramebuffer(
+	ZRenderPass renderPass, uint32_t width, uint32_t height,
+	const std::vector<ZImageView>& attachments, uint32_t viewCount)
+{
+	const decltype(span::span_max) nomralizedCount = INVALID_UINT32 == viewCount ? span::span_max : viewCount;
+	return createFramebuffer(renderPass, makeExtent2D(width, height), span::make_span(attachments, nomralizedCount));
+}
+
+ZFramebuffer createFramebuffer(
+	ZRenderPass renderPass, add_cref<VkExtent2D> size, span::span<const ZImageView> attachments)
 {
 	const uint32_t	renderAttachmentCount	= renderPass.getParam<ZDistType<AttachmentCount, uint32_t>>();
-	const uint32_t	attachmentCount			= INVALID_UINT32 == viewCount ? data_count(attachments) : viewCount;
+	const uint32_t	attachmentCount			= uint32_t(attachments.size());
 	const ZDevice	device					= renderPass.getParam<ZDevice>();
 	const auto		allocationCallbacks		= device.getParam<VkAllocationCallbacksPtr>();
 
@@ -113,28 +123,32 @@ ZFramebuffer createFramebuffer (ZRenderPass renderPass, uint32_t width, uint32_t
 		"RenderPass attachments (", renderAttachmentCount, ") must not exceed "
 		"framebuffer's attachment count (", attachmentCount, ") being created");
 	add_cref<VkPhysicalDeviceLimits> limits = deviceGetPhysicalLimits(device);
-	ASSERTION(attachmentCount <= limits.maxFragmentOutputAttachments && attachmentCount <= limits.maxColorAttachments);
+	ASSERTMSG(attachmentCount <= limits.maxFragmentOutputAttachments && attachmentCount <= limits.maxColorAttachments,
+		attachmentCount, " <= ", limits.maxFragmentOutputAttachments, " && ", attachmentCount, " <= ", limits.maxColorAttachments );
 
 	VkFramebuffer	framebuffer = VK_NULL_HANDLE;
 
+	std::vector<ZImageView>		copy(attachmentCount);
 	std::vector<VkImageView>	views(attachmentCount);
 	for (uint32_t i = 0; i < attachmentCount; ++i)
 	{
-		views[i] = *attachments[i];
+		views[i] = attachments[i].has_handle() ? *attachments[i] : VK_NULL_HANDLE;
+		copy[i] = attachments[i];
 	}
 
 	VkFramebufferCreateInfo framebufferInfo = makeVkStruct();
 	framebufferInfo.renderPass		= *renderPass;
 	framebufferInfo.attachmentCount	= renderAttachmentCount;
 	framebufferInfo.pAttachments	= views.data();
-	framebufferInfo.width			= width;
-	framebufferInfo.height			= height;
+	framebufferInfo.width			= size.width;
+	framebufferInfo.height			= size.height;
 	framebufferInfo.layers			= 1;
 
 	add_cref<ZDeviceInterface> di = device.getInterface();
 	VKASSERT(VTF_CALL_CHECK(di.vkCreateFramebuffer, *device, &framebufferInfo, allocationCallbacks, &framebuffer));
 
-	return ZFramebuffer::create(framebuffer, device, allocationCallbacks, width, height, renderPass, attachments, attachmentCount);
+	return ZFramebuffer::create(framebuffer, device, allocationCallbacks,
+								size.width, size.height, renderPass, copy, attachmentCount);
 }
 
 ZRenderPassBeginInfo::ZRenderPassBeginInfo (ZCommandBuffer cmd, ZFramebuffer framebuffer,
@@ -1122,6 +1136,14 @@ ZImageView framebufferGetView (ZFramebuffer framebuffer, uint32_t index)
 ZImage framebufferGetImage (ZFramebuffer framebuffer, uint32_t index)
 {
 	return framebufferGetView(framebuffer, index).getParam<ZImage>();
+}
+
+VkExtent2D framebufferGetSize (ZFramebuffer framebuffer)
+{
+	return makeExtent2D(
+		framebuffer.getParam<ZDistType<Width, uint32_t>>(),
+		framebuffer.getParam<ZDistType<Height, uint32_t>>()
+	);
 }
 
 VkFormat selectBestDepthStencilFormat (ZPhysicalDevice					device,

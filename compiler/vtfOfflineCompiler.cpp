@@ -7,6 +7,7 @@ std::vector<char> compileShader(
     add_cref<std::string>           /*shaderCode*/,
     VkShaderStageFlagBits           /*shaderStage*/,
     add_cref<std::string>           /*entryPoint*/,
+    add_cref<std::string>           /*preamble*/,
     bool                            /*isGlsl*/,
     bool                            /*enableValidation*/,
     add_cref<std::string>           /*validationOptions*/,

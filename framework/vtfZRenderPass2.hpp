@@ -35,7 +35,7 @@ struct RPA : VkAttachmentDescription2
 	VkImageUsageFlags mAdditionalUsage;
 
 	// if finalLayout == MAX_ENUM then it is set to VK_IMAGE_LAYOUT_(COLOR|DEPTH)_ATTACHMENT_OPTIMAL
-// depending on the format.
+	// depending on the format.
 
 	RPA(AttachmentDesc desc, uint32_t otherRpaIndex);
 	RPA(AttachmentDesc desc, VkFormat format, VkClearValue clearValue,
@@ -118,8 +118,8 @@ public:
 
 struct ZSubpassDependency2: public VkSubpassDependency2
 {
-	ZSubpassDependency2(VkPipelineStageFlags srcStageMask = VK_PIPELINE_STAGE_NONE,
-						VkPipelineStageFlags dstStageMask = VK_PIPELINE_STAGE_NONE,
+	ZSubpassDependency2(VkPipelineStageFlags srcStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+						VkPipelineStageFlags dstStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
 						VkAccessFlags        srcAccessMask = VK_ACCESS_NONE,
 						VkAccessFlags        dstAccessMask = VK_ACCESS_NONE,
 						VkDependencyFlags    dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,

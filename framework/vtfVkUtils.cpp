@@ -197,6 +197,30 @@ add_ref<std::ostream> printPhysicalDeviceFeatures (
 	return str;
 }
 
+add_ref<std::ostream> printPhysicalDevice(
+	ZDevice device,
+	add_ref<std::ostream> str,
+	uint32_t deviceIndex)
+{
+	const auto deviceProps = deviceGetPhysicalProperties(device);
+	if (deviceProps.apiVersion >= VK_VERSION_1_2)
+	{
+		const Version apiVersion = Version::fromUint(deviceProps.apiVersion);
+		VkPhysicalDeviceDriverProperties driverProps{};
+		driverProps.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+		deviceGetPhysicalProperties2(device.getParam<ZPhysicalDevice>(), &driverProps);
+		str << "Name: \"" << deviceProps.deviceName << "\" "
+			<< ", Vendor: " << std::hex << deviceProps.vendorID << std::dec
+			<< ", DeviceID: " << std::hex << deviceProps.deviceID << std::dec << ' '
+			<< vk::to_string(static_cast<vk::PhysicalDeviceType>(deviceProps.deviceType)) << '\n'
+			<< "  " << " API: " << apiVersion
+			<< ", Driver: " << driverProps.driverName << ' ' << driverProps.driverInfo << ' '
+			<< vk::to_string(static_cast<vk::DriverId>(driverProps.driverID)) << std::endl;
+		return str;
+	}
+	return printPhysicalDevice(deviceProps, str, deviceIndex);
+}
+
 add_ref<std::ostream> printPhysicalDevice (
     add_cref<VkPhysicalDeviceProperties> props,
     add_ref<std::ostream>                str,
@@ -246,11 +270,11 @@ uint32_t computeMipLevelCount (uint32_t width, uint32_t height)
 std::pair<uint32_t,uint32_t> computeMipLevelWidthAndHeight (uint32_t width, uint32_t height, uint32_t level)
 {
 	uint32_t nextLevel = 0;
-	while (width >= 1 && height >= 1 && nextLevel++ < level)
+	while (width >= 1 && height >= 1 && nextLevel < level)
 	{
-		nextLevel += 1;
-		height /= 2;
-		width /= 2;
+		height = height / 2;
+		width  = width  / 2;
+		nextLevel = nextLevel + 1;
 	}
 	return { width, height };
 }

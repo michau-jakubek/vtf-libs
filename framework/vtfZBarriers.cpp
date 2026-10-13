@@ -67,7 +67,7 @@ ZBufferMemoryBarrier makeBufferMemoryBarrier (ZBuffer buffer, VkAccessFlags srcA
 }
 
 ZImageMemoryBarrier::ZImageMemoryBarrier ()
-	: m_image()
+	: m_image(), m_fromView(false)
 {
 	add_ref<VkImageMemoryBarrier>	barrier(*this);
 	barrier = { };
@@ -81,8 +81,8 @@ ZImageMemoryBarrier::ZImageMemoryBarrier (ZImage image, VkAccessFlags srcAccess,
 
 ZImageMemoryBarrier::ZImageMemoryBarrier (ZImage image,
 										  VkAccessFlags srcAccess, VkAccessFlags dstAccess,
-										  VkImageLayout targetLayout, add_cref<VkImageSubresourceRange> subresourceRange)
-	: m_image(image)
+										  VkImageLayout targetLayout, add_cref<VkImageSubresourceRange> range)
+	: m_image(image), m_fromView(false)
 {
 	add_ref<VkImageMemoryBarrier>	barrier(*this);
 
@@ -95,7 +95,35 @@ ZImageMemoryBarrier::ZImageMemoryBarrier (ZImage image,
 	barrier.srcQueueFamilyIndex	= VK_QUEUE_FAMILY_IGNORED;
 	barrier.dstQueueFamilyIndex	= VK_QUEUE_FAMILY_IGNORED;
 	barrier.image				= *image;
-	barrier.subresourceRange	= subresourceRange;
+	barrier.subresourceRange	= range;
+}
+
+ZImageMemoryBarrier::ZImageMemoryBarrier (
+	ZImageView view, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkImageLayout targetLayout)
+	: ZImageMemoryBarrier(view, srcAccess, dstAccess, targetLayout, view.getParamRef<VkImageViewCreateInfo>().subresourceRange)
+{
+}
+
+ZImageMemoryBarrier::ZImageMemoryBarrier (
+	ZImageView view, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkImageLayout targetLayout, add_cref<VkImageSubresourceRange> range)
+	: m_image(imageViewGetImage(view)), m_fromView(true)
+{
+	add_cref<VkImageCreateInfo> imageInfo = m_image.getParamRef<VkImageCreateInfo>();
+	ASSERTION(range.baseArrayLayer < imageInfo.arrayLayers && range.baseMipLevel < imageInfo.mipLevels);
+	ASSERTION(range.layerCount * range.levelCount <= ZImageMaxLayers * ZImageMaxLevels);
+
+	add_ref<VkImageMemoryBarrier>	barrier(*this);
+
+	barrier.sType				= VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+	barrier.pNext				= nullptr;
+	barrier.oldLayout			= VK_IMAGE_LAYOUT_UNDEFINED;
+	barrier.newLayout			= targetLayout;
+	barrier.srcAccessMask		= srcAccess;
+	barrier.dstAccessMask		= dstAccess;
+	barrier.srcQueueFamilyIndex	= VK_QUEUE_FAMILY_IGNORED;
+	barrier.dstQueueFamilyIndex	= VK_QUEUE_FAMILY_IGNORED;
+	barrier.image				= *m_image;
+	barrier.subresourceRange	= range;
 }
 
 VkImageMemoryBarrier ZImageMemoryBarrier::operator()()
@@ -103,6 +131,11 @@ VkImageMemoryBarrier ZImageMemoryBarrier::operator()()
 	VkImageMemoryBarrier barrier(static_cast<add_ref<VkImageMemoryBarrier>>(*this));
 	barrier.oldLayout = imageGetLayout(m_image);
 	imageResetLayout(m_image, barrier.newLayout);
+	if (m_fromView)
+	{
+		barrier.oldLayout = imageGetLayout(m_image, barrier.subresourceRange);
+		imageResetLayout(m_image, barrier.newLayout, barrier.subresourceRange);
+	}
 	return barrier;
 }
 

@@ -5,6 +5,9 @@
 #include "vtfTemplateUtils.hpp"
 #include "vtfRTShaderCollection.hpp"
 #include "vtfZSpecializationInfo.hpp"
+#if DESCRIPTOR_HEAP_AVAILABLE
+  #include "vtfDescriptorHeap.hpp"
+#endif
 
 #include <array>
 #include <memory>

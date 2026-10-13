@@ -708,7 +708,7 @@ struct ComputePipelineSettings
 
     UVec3				localSizeValues;
     IVec3				localSizeIndices;
-    bool                enableFullGroups;
+    bool                enableFullSubgroups;
 
     ComputePipelineSettings()
         : pipelineCache()
@@ -722,7 +722,7 @@ struct ComputePipelineSettings
 #endif
         , localSizeValues(UVec3(INVALID_UINT32))
         , localSizeIndices(IVec3(-1))
-        , enableFullGroups(false)
+        , enableFullSubgroups(false)
     {
     }
 };
@@ -745,6 +745,10 @@ void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializ
 void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>, add_cref<UVec3> localSizeValues)
 {
     s.localSizeValues = localSizeValues;
+}
+void updateKnownSettings(add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>, ZDistType<FullSubgroups, bool> enable)
+{
+	s.enableFullSubgroups = enable;
 }
 void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializationInfo>, add_cref<ZPipelineCreateFlags> flags)
 {
@@ -828,7 +832,6 @@ ZPipeline createComputePipelineImpl (
     ZPhysicalDevice                 aPhysDevice	= device.getParam<ZPhysicalDevice>();
 
 	/*
-    UNREF(enableFullGroups);
 	VkPhysicalDeviceSubgroupSizeControlFeatures			sizeCtrlFeatures = makeVkStruct();
 	deviceGetPhysicalFeatures2(aPhysDevice, &sizeCtrlFeatures);
 
@@ -888,8 +891,12 @@ ZPipeline createComputePipelineImpl (
 
     const VkSpecializationInfo specInfo = zSpecInfo();
 
+	VkPipelineShaderStageCreateFlags pipelineShaderStageFlags{};
+	if (settings.enableFullSubgroups)
+		pipelineShaderStageFlags |= VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT;
+
     VkPipelineShaderStageCreateInfo	sci = makeVkStruct(stageCIpNext);
-	sci.flags	= VkPipelineShaderStageCreateFlags(0);
+	sci.flags	= pipelineShaderStageFlags;
 	sci.stage	= VK_SHADER_STAGE_COMPUTE_BIT;
     sci.module	= *shaderModule;
     sci.pName	= shaderModule.getParamRef<std::string>().c_str();

@@ -33,16 +33,28 @@ ZImage				createImage		(ZDevice device, VkFormat format, VkImageType type, uint3
 									 bool deviceAddress = false, ZMemoryPropertyFlags properties = ZMemoryPropertyDeviceFlags);
 
 VkImageViewType		imageTypeToViewType (VkImageType imageType);
+// If format is VK_FORMAT_UNDEFINED then image format is used, otherwise format is used
+// If viewType is VK_IMAGE_VIEW_TYPE_MAX_ENUM then view type is calculated by
+//    imageTypeToViewType(...), otherwise given viewType is used
+// If aspect is VK_IMAGE_ASPECT_FLAG_BITS_MAX_ENUM then it is calculated
+//    depending on image format, otherwise given aspect is used
+// If mipLevels is INVALID_UINT32 then all available image mipLeves are took
+//		starting from baseMipLevel, otherwise given mipLevels is used
+// If arrayLayers is INVALID_UINT32 then all available image arrayLayers are took
+//		starting from baseArrayLayer, otherwise given arrayLayer is used
 ZImageView			createImageView	(ZImage image, VkFormat format = VK_FORMAT_UNDEFINED,
 									 VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_MAX_ENUM,
 									 VkImageAspectFlags aspect = VK_IMAGE_ASPECT_FLAG_BITS_MAX_ENUM,
-									 uint32_t baseMipLevel = 0u, uint32_t mipLevels = 1u,
-									 uint32_t baseArrayLayer = 0u, uint32_t arrayLayers = 1u);
+									 uint32_t baseMipLevel = 0u, uint32_t mipLevels = INVALID_UINT32,
+									 uint32_t baseArrayLayer = 0u, uint32_t arrayLayers = INVALID_UINT32);
 ZImage				imageViewGetImage (ZImageView view);
 VkImageLayout		imageGetLayout	 (ZImage image);
-VkImageLayout		imageResetLayout (ZImage image, VkImageLayout layout);
-VkImageLayout		imageResetLayout (ZImageView view, VkImageLayout layout);
-void				imageResetLayout (add_ref<std::vector<ZImage>> images, VkImageLayout layout);
+VkImageLayout		imageGetLayout   (ZImage image, add_cref<VkImageSubresourceRange>);
+void				imageResetLayout (ZImage image, VkImageLayout layout);
+void				imageResetLayout (ZImageView view, VkImageLayout layout);
+void				imageResetLayout (ZImage image, VkImageLayout layout, add_cref<VkImageSubresourceRange>);
+void				imageResetLayout (ZImageView view, VkImageLayout layout, add_cref<VkImageSubresourceRange>);
+std::string			imageLayoutToString (VkImageLayout);
 auto				imageGetCreateInfo (add_cref<ZImage> image) -> add_cref<VkImageCreateInfo>;
 add_cref<VkExtent3D> imageGetExtent (add_cref<ZImage> image);
 VkFormat			imageGetFormat	(ZImage image);

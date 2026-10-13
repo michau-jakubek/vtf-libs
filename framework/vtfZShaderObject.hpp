@@ -15,9 +15,10 @@
 namespace vtf
 {
 
+void vtfDestroyShaderEXT(void_cptr, VkDevice, VkShaderEXT, const VkAllocationCallbacks*);
 typedef ZDeletable<VkShaderEXT,
-	decltype(&ZDeviceInterface::zDestroyShaderEXT), &ZDeviceInterface::zDestroyShaderEXT,
-	swizzle_three_params, ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
+	decltype(&vtfDestroyShaderEXT), &vtfDestroyShaderEXT,
+	swizzle_four_params, ZDeletableBase, ZDevice, VkAllocationCallbacksPtr,
 	ZDistType<SomeZero, VkShaderStageFlagBits>, // this shader stage
 	ZDistType<SomeOne, VkShaderStageFlagBits>, // next stage
 	ZSpecializationInfo,

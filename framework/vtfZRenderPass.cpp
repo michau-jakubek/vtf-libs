@@ -214,49 +214,6 @@ ZRenderPass createRenderPassImpl (ZDevice device, ZAttachmentPool pool,
     return renderPass;
 }
 
-ZFramebuffer _createFramebuffer (VkImage presentImage, ZRenderPass renderpass,
-                                uint32_t width, uint32_t height, VkImageUsageFlags swapchainImageUsage)
-{
-    ZDevice device = renderpass.getParam<ZDevice>();
-    ZAttachmentPool pool = std::any_cast<ZAttachmentPool>(renderpass.getParamRef<ZDistType<SomeOne, std::any>>().get());
-    add_cref<ItemVec> descriptions = pool.getParamRef<ItemVec>();
-    const uint32_t descriptionCount = data_count(descriptions);
-    std::vector<ZImageView> views(descriptionCount);
-    uint32_t viewCount = 0u;
-    bool wasPresentation, hasPresentation = false;
-    for (uint32_t i = 0u; i < descriptionCount; ++i)
-    {
-        wasPresentation = false;
-        add_cref<RPA> desc = descriptions.at(i).second;
-        if (RPA::isResourceAttachment(desc.mDescription))
-        {
-            const VkImageUsageFlagBits vkUsage = formatIsDepthStencil(ZPhysicalDevice(), desc.format, false).first
-                                                    ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                                                    : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-
-            if (desc.mDescription == AttachmentDesc::Presentation && false == hasPresentation)
-            {
-                hasPresentation = true;
-                wasPresentation = true;
-                const ZImageUsageFlags zUsage = ZImageUsageFlags::fromFlags(swapchainImageUsage) + vkUsage;
-                ZNonDeletableImage image = ZNonDeletableImage::create(presentImage, device, desc.format, width, height, zUsage);
-                ZImageView view = ::vtf::createImageView(image);
-                views[viewCount++] = view;
-            }
-
-            if (false == wasPresentation)
-            {
-                const ZImageUsageFlags zUsage = ZImageUsageFlags::fromFlags(desc.mAdditionalUsage) + vkUsage;
-                ZImage image = createImage(device, desc.format, VK_IMAGE_TYPE_2D, width, height, zUsage, desc.samples);
-                ZImageView view = ::vtf::createImageView(image);
-                views[viewCount++] = view;
-            }
-        }
-    }
-
-    return createFramebuffer(renderpass, width, height, views, viewCount);
-}
-
 ZRenderPass createSinglePresentationRenderPass (
     ZDevice device, VkFormat presentationImageFormat, add_cref<VkClearValue> clearColor)
 {
@@ -266,6 +223,13 @@ ZRenderPass createSinglePresentationRenderPass (
     const ZSubpassDescription2	subpass({ RPAR(0u, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) });
     
     return createRenderPass(device, attachmentPool, subpass);
+}
+
+add_cref<std::vector<std::pair<uint32_t, RPA>>> renderpassGetAttachments(ZRenderPass rp)
+{
+    ZAttachmentPool pool = std::any_cast<ZAttachmentPool>(rp.getParamRef<ZDistType<SomeOne, std::any>>().get());
+    add_cref<ItemVec> descriptions = pool.getParamRef<ItemVec>();
+    return descriptions;
 }
 
 } // namespace vtf

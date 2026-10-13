@@ -17,6 +17,7 @@ struct _GlSpvProgramCollection
 	{
 		shaderOriginalCode = 0,
 		header,
+		preamble,
 		entryName,
 		fileName,
 		includePaths
@@ -61,8 +62,8 @@ protected:
 					  add_cptr<StageAndIndex> hintKey = nullptr) -> StageAndIndex;
 	auto _addFromFile (VkShaderStageFlagBits type,
 					  add_cref<std::string> fileName, add_cref<strings> includePaths = {},
-					  add_cref<std::string> entryName = "main", bool verbose = true,
-					  add_cptr<StageAndIndex> hintKey = nullptr) -> StageAndIndex;
+					  add_cref<std::string> preamble = {}, add_cref<std::string> entryName = "main",
+					  bool verbose = true, add_cptr<StageAndIndex> hintKey = nullptr) -> StageAndIndex;
 	void _buildAndVerify (add_cref<Version> vulkanVer = Version(1,0), add_cref<Version> spirvVer = Version(1,0),
 						 bool enableValidation = false, bool genDisassembly = false, bool buildAlways = false,
 						 add_cref<std::string> spirvValArgs = {}, uint32_t threads = 1u);
@@ -84,9 +85,11 @@ private:
 	virtual auto addFromText (VkShaderStageFlagBits, add_cref<std::string>, add_cref<ShaderLink>,
 							  add_cref<strings>, add_cref<std::string>) -> ShaderLink { return {}; }
 	virtual auto addFromFile (VkShaderStageFlagBits, add_cref<std::string>, VkShaderStageFlagBits,
-							  add_cref<strings>, add_cref<std::string>, bool) -> ShaderLink { return {}; };
+							  add_cref<strings>, add_cref<std::string>, add_cref<std::string>,
+							  bool) -> ShaderLink { return {}; };
 	virtual auto addFromFile (VkShaderStageFlagBits, add_cref<std::string>, add_cref<ShaderLink>,
-							  add_cref<strings>, add_cref<std::string>, bool) -> ShaderLink { return {}; };
+							  add_cref<strings>, add_cref<std::string>, add_cref<std::string>,
+							  bool) -> ShaderLink { return {}; };
 	static uint32_t m_collectionID;
 };
 
@@ -97,7 +100,8 @@ struct ProgramCollection : _GlSpvProgramCollection
 					  add_cref<strings> includePaths = {}, add_cref<std::string> entryName = "main");
 	bool addFromFile (VkShaderStageFlagBits type,
 					  add_cref<std::string> fileName, add_cref<strings> includePaths = {},
-					  add_cref<std::string> entryName = "main", bool verbose = true);
+					  add_cref<std::string> preamble = {}, add_cref<std::string> entryName = "main",
+					  bool verbose = true);
 	void buildAndVerify (add_cref<Version> vulkanVer = Version(1,0), add_cref<Version> spirvVer = Version(1,0),
 						 bool enableValidation = false, bool genDisassembly = false, bool buildAlways = false,
 						 add_cref<std::string> spirvValArgs = {}, uint32_t threads = 1u);

@@ -306,6 +306,44 @@ static_assert(sizeof(Mat2x2) == size_t(Mat2::Enums::ColCount) * size_t(Mat2::Enu
 static_assert(sizeof(Mat3x3) == size_t(Mat3::Enums::ColCount) * size_t(Mat3::Enums::RowCount) * sizeof(Mat3x3::CellType), "");
 static_assert(sizeof(Mat4x4) == size_t(Mat4::Enums::ColCount) * size_t(Mat4::Enums::RowCount) * sizeof(Mat4x4::CellType), "");
 
+namespace naive_matrix
+{
+
+std::vector<float> mulMatrices(
+	add_cref<std::vector<float>> A,
+	add_cref<std::vector<float>> B,
+	const uint32_t reductionWidth);
+
+std::vector<float> addMatrices(
+	add_cref<std::vector<float>> A,
+	add_cref<std::vector<float>> B);
+
+// Difference count, First different row index, first different column index
+std::tuple<size_t, size_t, size_t>
+diffMatrices(
+	add_cref<std::vector<float>> A,
+	add_cref<std::vector<float>> B,
+	uint32_t rowWidth, float eps = 0.125f);
+
+std::vector<float> makeIdentityMatrix(uint32_t M, uint32_t N, float diag = 1.0f);
+
+// Implemented for float, Float16 & double
+template<class ElemType> void getTileMatrix(
+	add_cref<std::vector<ElemType>> A, std::size_t A_width,
+	std::size_t tile_r, std::size_t tile_c,
+	std::size_t tile_height, std::size_t tile_width,
+	add_ref<std::vector<ElemType>> tile);
+
+// Implemented for float, Float16 & double
+template<class ElemType> void setTileMatrix(
+	add_ref<std::vector<ElemType>> A, std::size_t A_width,
+	std::size_t tile_r, std::size_t tile_c,
+	std::size_t tile_height, std::size_t tile_width,
+	add_cref<std::vector<ElemType>> tile);
+
+
+} // naive_matrix
+
 } // namespace vtf
 
 #endif // __VTF_MATRIX_HPP_INCLUDED__

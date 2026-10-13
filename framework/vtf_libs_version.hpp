@@ -7,7 +7,7 @@
 
 #include "vtfVkUtils.hpp"
 
-#define VTF_LIBS_VERSION_COMPLETE VK_MAKE_API_VERSION(0, 1, 0, 1)
+#define VTF_LIBS_VERSION_COMPLETE VK_MAKE_API_VERSION(0, 1, 1, 1)
 
 constexpr vtf::Version VtfLibsCurrentVersion(
     VK_API_VERSION_MAJOR(VTF_LIBS_VERSION_COMPLETE),

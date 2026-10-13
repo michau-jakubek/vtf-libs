@@ -9,6 +9,7 @@
 #include "vtfVkUtils.hpp"
 #include "vtfZBarriers.hpp"
 #include "vtfExtensions.hpp"
+#include "vtfTemplateUtils.hpp"
 #if SYSTEM_OS_LINUX == 1
   #include "demangle.hpp"
 #endif
@@ -126,9 +127,11 @@ ZShaderModule	createShaderModule (ZDevice device, VkShaderStageFlagBits stage,
                                     add_cref<std::vector<char>> base64Code, add_cref<std::string> entryName = "main");
 
 ZFramebuffer	createFramebuffer (ZRenderPass renderPass, add_cref<VkExtent2D> size,
-									const std::vector<ZImageView>& attachments, uint32_t viewCount = INVALID_UINT32);
+									add_cref<std::vector<ZImageView>> attachments, uint32_t viewCount = INVALID_UINT32);
 ZFramebuffer	createFramebuffer (ZRenderPass renderPass, uint32_t width, uint32_t height,
-									const std::vector<ZImageView>& attachments, uint32_t viewCount = INVALID_UINT32);
+									add_cref<std::vector<ZImageView>> attachments, uint32_t viewCount = INVALID_UINT32);
+ZFramebuffer	createFramebuffer (ZRenderPass renderPass, add_cref<VkExtent2D> size, span::span<const ZImageView> attachments);
+
 
 struct ZRenderPassBeginInfo : protected VkRenderPassBeginInfo
 {
@@ -152,6 +155,7 @@ protected:
 ZRenderPass		framebufferGetRenderPass (ZFramebuffer framebuffer);
 ZImageView		framebufferGetView (ZFramebuffer framebuffer, uint32_t index = 0);
 ZImage			framebufferGetImage	(ZFramebuffer framebuffer, uint32_t index = 0);
+VkExtent2D		framebufferGetSize (ZFramebuffer framebuffer);
 
 VkFormat		selectBestDepthStencilFormat (ZPhysicalDevice					device,
 											  std::initializer_list<VkFormat>	formats,

@@ -21,6 +21,7 @@ namespace vtf
 constexpr uint16_t INVALID_UINT16 = std::numeric_limits<uint16_t>::max();
 constexpr uint32_t INVALID_UINT32 = std::numeric_limits<uint32_t>::max();
 constexpr uint64_t INVALID_UINT64 = std::numeric_limits<uint64_t>::max();
+constexpr std::size_t INVALID_SIZE_T = std::numeric_limits<std::size_t>::max();
 
 #define MULTIPLERUP(x__, multipler__) (((x__)+((multipler__)-1))/(multipler__))
 #define ROUNDUP(x__, multipler__) (MULTIPLERUP((x__),(multipler__))*(multipler__))
@@ -129,6 +130,7 @@ struct Flags
 	constexpr Flags operator-(Bits bit) const { Flags f(*this); f.m_flags &= (~bit); return f; }
 	static constexpr Flags fromFlags(const ResultFlags& flags) { return Flags(flags); }
 	constexpr bool contain(const Bits& bit) const { return ((m_flags & ResultFlags(bit)) == ResultFlags(bit)); }
+	constexpr bool operator==(const Flags& other) const { return m_flags == other.m_flags; }
 protected:
 	ResultFlags m_flags;
 	constexpr Flags(const ResultFlags& flags) : m_flags(flags) {}
@@ -146,10 +148,11 @@ typedef Flags<VkPipelineCreateFlags, VkPipelineCreateFlagBits>		ZPipelineCreateF
 typedef Flags<VkRenderingFlags, VkRenderingFlagBits>				ZRenderingFlags;
 typedef Flags<VkCullModeFlags, VkCullModeFlagBits>					ZCullModeFlags;
 typedef Flags<VkShaderStageFlags, VkShaderStageFlagBits>			ZShaderStageFlags;
-static const ZBufferUsageFlags ZBufferUsageStorageFlags(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-static const ZBufferUsageFlags ZBufferUsageUniformFlags(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-static const ZMemoryPropertyFlags ZMemoryPropertyDeviceFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-static const ZMemoryPropertyFlags ZMemoryPropertyHostFlags(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+constexpr ZBufferUsageFlags ZBufferUsageStorageFlags(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+constexpr ZBufferUsageFlags ZBufferUsageUniformFlags(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+constexpr ZBufferUsageFlags ZBufferUsageStorageUniform(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+constexpr ZMemoryPropertyFlags ZMemoryPropertyDeviceFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+constexpr ZMemoryPropertyFlags ZMemoryPropertyHostFlags(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
 
 std::string		vkResultToString (VkResult res);
 strings			enumerateInstanceLayers ();
@@ -157,6 +160,7 @@ strings			enumerateInstanceExtensions (const char* layerName);
 strings			enumerateInstanceExtensions (const strings& layerNames = {});
 strings			enumerateDeviceExtensions (VkInstance, VkPhysicalDevice, add_cref<strings> layerNames = {});
 
+add_ref<std::ostream> printPhysicalDevice(ZDevice device, add_ref<std::ostream> str, uint32_t deviceIndex = INVALID_UINT32);
 add_ref<std::ostream> printPhysicalDevice (add_cref<VkPhysicalDeviceProperties> props, add_ref<std::ostream> str, uint32_t deviceIndex = INVALID_UINT32);
 add_ref<std::ostream> printPhysicalDeviceFeatures (add_cref<VkPhysicalDeviceFeatures>, add_ref<std::ostream> str, uint32_t indent);
 

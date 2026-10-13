@@ -207,6 +207,8 @@ private:
 namespace span
 {
 
+constexpr size_t span_max = static_cast<size_t>(-1);
+
 template<class X>
 class span {
 	using pointer = std::conditional_t<std::is_const_v<X>, add_cptr<X>, add_ptr<X>>;
@@ -221,21 +223,28 @@ public:
 		std::enable_if_t<
 			std::is_same_v<std::remove_const_t<Y>, std::remove_const_t<X>>
 			&& std::is_const_v<X> && !std::is_const_v<Y>, int> = 13>
+
 	span(const span<Y>& other)
 		: ptr(other.ptr), start(other.start), count(other.count) {}
 	span(pointer p, uint32_t s, std::size_t n)
 		: ptr(p), start(s), count(n) {}
 	reference operator[](std::size_t index) const {
-		ASSERTMSG(index < count, "span::reference span(count=", count, ")::operator[index=", index, "]");
+		ASSERTMSG(ptr != nullptr && index < count,
+			"span::reference span(count=", count, ")::operator[index=", index, "]");
 		return ptr[index]; }
 	std::size_t size() const { return count; }
 	pointer data() const { return ptr; }
     bool empty() const { return count == 0; }
 };
 
+inline void _normalize_span_max(size_t start, size_t size, add_ref<size_t> value) {
+	if (span_max == value && start < size) value = size - start;
+}
+
 template<template<class, class...> class Y, class X, class... Z>
 span<X>
 make_span(Y<X, Z...>& y, uint32_t start, std::size_t n) {
+	_normalize_span_max(start, y.size(), n);
     ASSERTMSG(start + n <= y.size(), start, " + ", n, " <= ", y.size());
 	return span<X>(y.data() + start, start, n);
 }
@@ -243,6 +252,7 @@ make_span(Y<X, Z...>& y, uint32_t start, std::size_t n) {
 template<template<class, class...> class Y, class X, class... Z>
 span<std::add_const_t<X>>
 make_span(Y<X, Z...> const& y, uint32_t start, std::size_t n) {
+	_normalize_span_max(start, y.size(), n);
     ASSERTMSG(start + n <= y.size(), start, " + ", n, " <= ", y.size());
 	return span<std::add_const_t<X>>(y.data() + start, start, n);
 }
@@ -262,6 +272,19 @@ span<X>
 template<template<class, class...> class Y, class X, class... Z>
 span<std::add_const_t<X>>
     make_span(Y<X, Z...> const& y) { return make_span(y, 0, y.size()); }
+
+template<class Y> span<std::add_const_t<Y>> make_span(Y const& y) {
+	return span<std::add_const_t<Y>>(&y, 0, 1);
+}
+
+template<class Y> span<Y> make_span(Y& y) {
+	return span<Y>(&y, 0, 1);
+}
+
+template<class Y> span<Y> make_span() {
+	add_ptr<Y> ptr = nullptr;
+	return span<Y>(ptr, static_cast<uint32_t>(span_max), 0);
+}
 
 template<class SPAN> struct _span_type_extractor;
 template<class SPAN> struct _span_type_extractor<span<SPAN>> {

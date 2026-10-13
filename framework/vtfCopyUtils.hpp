@@ -13,7 +13,8 @@ void				imageCopyToBuffer	(ZCommandBuffer commandBuffer, ZImage image, ZBuffer b
 										 VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage,
 										 VkImageLayout targetImageLayout = VK_IMAGE_LAYOUT_MAX_ENUM,
 										 uint32_t baseLevel = 0u, uint32_t levelCount = 1u,
-										 uint32_t baseLayer = 0u, uint32_t layerCount = 1u);
+										 uint32_t baseLayer = 0u, uint32_t layerCount = 1u,
+										 VkDeviceSize bufferOffset = 0u);
 void				imageCopyToBuffer2 (ZCommandBuffer commandBuffer,
 										ZImage image, ZBuffer buffer,
 										ZBarrierConstants::Access srcImageAccess,  ZBarrierConstants::Access dstImageAccess,

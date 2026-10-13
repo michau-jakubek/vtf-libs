@@ -2,6 +2,7 @@
 #define __VTF_ZRENDER_PASS_HPP_INCLUDED__
 
 #include "vtfZRenderPass2.hpp"
+#include "vtfTemplateUtils.hpp"
 
 namespace vtf
 {
@@ -30,8 +31,7 @@ ZRenderPass createRenderPass (
 								data_count(dependencies), data_or_null(dependencies));
 }
 
-ZFramebuffer _createFramebuffer (VkImage presentImage, ZRenderPass renderpass,
-									uint32_t width, uint32_t height, VkImageUsageFlags swapchainImageUsage);
+add_cref<std::vector<std::pair<uint32_t, RPA>>> renderpassGetAttachments(ZRenderPass rp);
 
 } // namespace vtf
 

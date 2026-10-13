@@ -175,7 +175,7 @@ protected:
 
 struct ZImageMemoryBarrier2 : protected VkImageMemoryBarrier2, public ZBarrierConstants
 {
-	ZImageMemoryBarrier2 (add_ptr<void> pNext = nullptr);
+	ZImageMemoryBarrier2 ();
 	ZImageMemoryBarrier2 (ZImage image, Access srcAccess, Stage srcStage,
 										Access dstAccess, Stage dstStage,
 										VkImageLayout targetLayout, add_ptr<void> pNext = nullptr);
@@ -183,10 +183,18 @@ struct ZImageMemoryBarrier2 : protected VkImageMemoryBarrier2, public ZBarrierCo
 										Access dstAccess, Stage dstStage,
 										VkImageLayout targetLayout, add_cref<VkImageSubresourceRange>,
 										add_ptr<void> pNext = nullptr);
+	ZImageMemoryBarrier2 (ZImageView view, Access srcAccess, Stage srcStage,
+										   Access dstAccess, Stage dstStage,
+										   VkImageLayout targetLayout, add_ptr<void> pNext = nullptr);
+	ZImageMemoryBarrier2 (ZImageView view, Access srcAccess, Stage srcStage,
+										   Access dstAccess, Stage dstStage,
+										   VkImageLayout targetLayout, add_cref<VkImageSubresourceRange>,
+										   add_ptr<void> pNext = nullptr);
 	VkImageMemoryBarrier2 operator()();
 	add_cref<ZImage>	  image () const { return m_image; }
 protected:
 	ZImage	m_image;
+	bool m_fromView;
 };
 
 struct BarriersInfo2

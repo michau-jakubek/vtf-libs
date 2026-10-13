@@ -28,11 +28,14 @@ struct ZImageMemoryBarrier : protected VkImageMemoryBarrier
 	ZImageMemoryBarrier ();
 	ZImageMemoryBarrier (ZImage image, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkImageLayout targetLayout);
 	ZImageMemoryBarrier (ZImage image, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkImageLayout targetLayout, add_cref<VkImageSubresourceRange>);
+	ZImageMemoryBarrier (ZImageView view, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkImageLayout targetLayout);
+	ZImageMemoryBarrier (ZImageView view, VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkImageLayout targetLayout, add_cref<VkImageSubresourceRange>);
 	// exchanges m_image layout according to barrier target layout
 	VkImageMemoryBarrier operator()();
 	ZImage getImage () const;
 protected:
-	ZImage	m_image;
+	ZImage m_image;
+	bool m_fromView;
 };
 
 ZBufferMemoryBarrier makeBufferMemoryBarrier (ZBuffer buffer, VkAccessFlags srcAccess, VkAccessFlags dstAccess);

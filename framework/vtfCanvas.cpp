@@ -437,21 +437,22 @@ ZRenderPass Canvas::createSinglePresentationRenderPass(add_cref<VkClearValue> cl
 	return ::vtf::createSinglePresentationRenderPass(m_device, m_surfaceFormat, clearColor);
 }
 
-Canvas::Swapchain::Swapchain (add_cref<Canvas> aCanvas)
+Canvas::Swapchain::Swapchain (add_cref<Canvas> aCanvas, const span::span<ZImageView> framebufferImages)
 	: canvas				(aCanvas)
 	, handle				(m_handle)
 	, viewport				(m_viewport)
 	, scissor				(m_scissor)
 	, extent				(m_extent)
-	, images				(m_images)
+	, presentableImages		(m_presentableImages)
 	, framebuffers			(m_framebuffers)
+	, fbImages				(framebufferImages)
 	, framebufferCount		(m_framebufferCount)
 	, refreshCount			(m_refreshCount)
 	, renderPass			(m_renderPass)
     , presentMode           (m_presentMode)
 	, recreateFlag			(m_recreateFlag)
 	, m_handle				(VK_NULL_HANDLE)
-	, m_images				()
+	, m_presentableImages	()
 	, m_framebuffers		()
 	, m_refreshCount		()
 	, m_viewport			()
@@ -500,25 +501,128 @@ Canvas::Swapchain::~Swapchain ()
 
 void Canvas::Swapchain::destroyFramebuffers ()
 {
-	m_images.resize(0);
+	m_presentableImages.resize(0);
 	m_framebuffers.resize(0);
 	m_depthStencilImage = ZImage();
 	m_depthStencilView = ZImageView();
 }
 
+ZFramebuffer _createFramebuffer(VkImage presentImage, ZRenderPass renderpass,
+	const span::span<ZImageView> framebufferImages,
+	uint32_t width, uint32_t height, VkImageUsageFlags swapchainImageUsage)
+{
+	ZDevice device = renderpass.getParam<ZDevice>();
+	ZAttachmentPool pool = std::any_cast<ZAttachmentPool>(renderpass.getParamRef<ZDistType<SomeOne, std::any>>().get());
+	add_cref<ItemVec> descriptions = renderpassGetAttachments(renderpass);
+		//pool.getParamRef<ItemVec>();
+	const uint32_t descriptionCount = data_count(descriptions);
+	std::vector<ZImageView> views(descriptionCount);
+	uint32_t viewCount = 0u;
+	uint32_t fbImageIndex = 0;
+	uint32_t presentationIndex = INVALID_UINT32;
+	for (uint32_t i = 0u; i < descriptionCount; ++i)
+	{
+		add_cref<RPA> desc = descriptions.at(i).second;
+		if (RPA::isResourceAttachment(desc.mDescription))
+		{
+			const VkImageUsageFlagBits vkUsage = formatIsDepthStencil(ZPhysicalDevice(), desc.format, false).first
+				? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+				: VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+			if (desc.mDescription == AttachmentDesc::Presentation && INVALID_UINT32 == presentationIndex)
+			{
+				presentationIndex = i;
+				const ZImageUsageFlags zUsage = ZImageUsageFlags::fromFlags(swapchainImageUsage) + vkUsage;
+				ZNonDeletableImage image = ZNonDeletableImage::create(presentImage, device, desc.format, width, height, zUsage);
+				ZImageView view = ::vtf::createImageView(image);
+				views[viewCount++] = view;
+				continue;
+			}
+
+			if (fbImageIndex < framebufferImages.count)
+			{
+				views[viewCount++] = framebufferImages[fbImageIndex++];
+			}
+			else
+			{
+				const ZImageUsageFlags zUsage = ZImageUsageFlags::fromFlags(desc.mAdditionalUsage) + vkUsage;
+				ZImage image = createImage(device, desc.format, VK_IMAGE_TYPE_2D, width, height, zUsage, desc.samples);
+				ZImageView view = ::vtf::createImageView(image);
+				views[viewCount++] = view;
+			}
+		}
+	}
+
+	return createFramebuffer(renderpass, width, height, views, viewCount);
+}
+
 // If rp has no handle then creates only images, otherwise views and framebuffers as well
-void Canvas::Swapchain::createFramebuffers (uint32_t minImageCount, ZRenderPass rp, VkImageUsageFlags imageUsage)
+void Canvas::Swapchain::createFramebuffers (uint32_t minImageCount, ZRenderPass rp, VkImageUsageFlags presentableImageUsages)
 {
 	ASSERTMSG(m_handle, "Swapchain must have a handle");
 
-	std::vector<VkImage>		presentImages;
-	const uint32_t				imageCount = enumerateSwapchainImages(canvas.device, m_handle, presentImages);
+	ZDevice dev = rp.getParam<ZDevice>();
+	ZPhysicalDevice phys = dev.getParam<ZPhysicalDevice>();
+
+	std::vector<VkImage>	presentImages;
+	const uint32_t			imageCount = enumerateSwapchainImages(dev, m_handle, presentImages);
 	ASSERTION(imageCount >= minImageCount);
 	minImageCount = std::min(minImageCount, imageCount);
 	m_framebuffers.resize(imageCount);
+
+	auto createPresentableImage = [&](VkImage source) -> ZImageView
+	{
+		const VkImageUsageFlagBits vkUsage =
+			formatIsDepthStencil(ZPhysicalDevice(), canvas.surfaceFormat, false).first
+					? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+					: VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+		const ZImageUsageFlags zUsage = ZImageUsageFlags::fromFlags(presentableImageUsages) + vkUsage;
+		ZNonDeletableImage image =
+			ZNonDeletableImage::create(source, dev, canvas.surfaceFormat, m_extent.width, m_extent.height, zUsage);
+		return ::vtf::createImageView(image);
+	};
+
+	uint32_t presentableIndex = INVALID_UINT32;
+	add_cref<ItemVec> descriptions = renderpassGetAttachments(rp);
+	const uint32_t descriptionCount = data_count(descriptions);
+	for (uint32_t d = 0; d < descriptionCount; ++d) {
+		if (descriptions[d].second.mDescription == AttachmentDesc::Presentation) {
+			presentableIndex = d;
+			break;
+		}
+	}
+
+	uint32_t fbImageIndex = 0;
+	std::vector<ZImageView> attachments(descriptionCount);
+	for (uint32_t d = 0; d < descriptionCount; ++d)
+	{
+		if (d == presentableIndex) continue;
+
+		add_cref<RPA> desc = descriptions.at(d).second;
+
+		if (fbImageIndex < fbImages.count)
+		{
+			attachments[d] = fbImages[fbImageIndex++];
+		}
+		else
+		{
+			const VkImageUsageFlagBits vkUsage =
+				formatIsDepthStencil(phys, desc.format, false).first
+						? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+						: VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+			const ZImageUsageFlags zUsage = ZImageUsageFlags::fromFlags(desc.mAdditionalUsage) + vkUsage;
+			ZImage image = createImage(dev, desc.format, VK_IMAGE_TYPE_2D,
+										m_extent.width, m_extent.height, zUsage, desc.samples);
+			attachments[d] = ::vtf::createImageView(image);
+		}
+	}
+
 	for (uint32_t i = 0; i < minImageCount; ++i)
 	{
-		m_framebuffers[i] = _createFramebuffer(presentImages[i], rp, m_extent.width, m_extent.height, imageUsage);
+		if (presentableIndex != INVALID_UINT32)
+			attachments[presentableIndex] = createPresentableImage(presentImages[i]);
+		m_framebuffers[i] = createFramebuffer(rp, m_extent, attachments, descriptionCount);
 	}
 }
 
@@ -818,7 +922,7 @@ void Canvas::render	(add_ref<Swapchain>					swapchain,
 
 	if (nullptr == onCommandRecording)
 	{
-		ZImage presentImage = swapchain.images[buffer.imageIndex];
+		ZImage presentImage = swapchain.presentableImages[buffer.imageIndex];
 		if (getGlobalAppFlags().verbose > 9)
 		{
 			logger << "SourceImage:  " << buffer.blitImage << '\n'
@@ -882,7 +986,7 @@ void Canvas::render	(add_ref<Swapchain>					swapchain,
 	else
 	{
 		VkSubmitInfo renderSubmitInfo{};
-		singleRenderStageMask	= VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+		singleRenderStageMask	= VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
 
 		renderSubmitInfo.sType					= VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		renderSubmitInfo.pNext					= nullptr;
@@ -1112,11 +1216,43 @@ int Canvas::run (OnCommandRecording				onCommandRecording,
 				 ZRenderPass					renderPass,
 				 std::reference_wrapper<int>	drawTrigger,
 				 OnIdle							onIdle,
-				 OnAfterRecording				onAfterRecording)
+				 OnAfterRecording				onAfterRecording,
+				 ZCommandPool					graphicsCommandPool)
 {
-	Swapchain				swapchain			(*this);
+	return run(onCommandRecording, renderPass,
+				span::make_span<ZImageView>(),
+				drawTrigger, onIdle, onAfterRecording, graphicsCommandPool);
+}
+
+int Canvas::run (OnCommandRecording				onCommandRecording,
+				 ZRenderPass					renderPass,
+				 const span::span<ZImageView>	framebufferImages,
+				 std::reference_wrapper<int>	drawTrigger,
+				 OnIdle							onIdle,
+				 OnAfterRecording				onAfterRecording,
+				 ZCommandPool					graphicsCommandPool)
+{
+	/*
+	bool hasPresentable = false;
+	add_cref<std::vector<std::pair<uint32_t, RPA>>> attachments = renderpassGetAttachments(renderPass);
+	const uint32_t attachmentCount = data_count(attachments);
+	for (uint32_t a = 0; a < attachmentCount; ++a) {
+		if (attachments[a].second.mDescription == AttachmentDesc::Presentation) {
+			hasPresentable = true;
+			break;
+		}
+	}
+	const uint32_t attachmentCountNoPresentable = hasPresentable ? (attachmentCount - 1) : attachmentCount;
+	ASSERTMSG(attachmentCountNoPresentable <= framebufferImages.count,
+		"Framebuffer images count ", framebufferImages.count,
+		" must be greater or equal to renderpass attachment count ", attachmentCountNoPresentable,
+		" (decreased by one if at least renderpass presentation attachment is defined)");
+	*/
+
+	Swapchain				swapchain			(*this, framebufferImages);
 	const uint32_t			backBufferCount		= m_surfaceDetails.caps.minImageCount + style.acquirableImageCount;
-	ZCommandPool			graphicsPool		= createGraphicsCommandPool();
+	ZCommandPool			graphicsPool		= graphicsCommandPool.has_handle()
+													? graphicsCommandPool : createGraphicsCommandPool();
 	std::vector<BackBuffer>	backBuffers;
 	ZRenderPass				rp					= renderPass
 													? renderPass

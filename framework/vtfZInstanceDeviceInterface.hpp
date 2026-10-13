@@ -27,16 +27,6 @@ protected:
 struct ZDeviceInterface : virtual public DispatchLoaderDynamicClass
 {
 	friend	struct	ZDeviceSingleton;
-
-	static PFN_vkDestroyShaderEXT mDestroyShaderEXT;
-	static void zDestroyShaderEXT(
-		VkDevice                        device,
-		VkShaderEXT                     shader,
-		const VkAllocationCallbacks* pAllocator)
-	{
-		(*mDestroyShaderEXT)(device, shader, pAllocator);
-	}
-
 	bool isShaderObjectEnabled () const;
 
 protected:

@@ -116,11 +116,12 @@ auto ShaderObjectCollection::addFromText (VkShaderStageFlagBits type,
 	return add(type, VK_SHADER_STAGE_FLAG_BITS_MAX_ENUM, shaderIndex, parent);
 }
 
-auto ShaderObjectCollection::addFromFile (VkShaderStageFlagBits type, add_cref<std::string> fileName, VkShaderStageFlagBits nextStage,
-										  add_cref<strings> includePaths, add_cref<std::string> entryName,
-										  bool verbose) -> ShaderLink
+auto ShaderObjectCollection::addFromFile (
+	VkShaderStageFlagBits type, add_cref<std::string> fileName, VkShaderStageFlagBits nextStage,
+	add_cref<strings> includePaths, add_cref<std::string> preamble, add_cref<std::string> entryName,
+	bool verbose) -> ShaderLink
 {
-	if (_addFromFile(type, fileName, includePaths, entryName, verbose).second != INVALID_UINT32)
+	if (_addFromFile(type, fileName, includePaths, preamble, entryName, verbose).second != INVALID_UINT32)
 	{
 		ASSERTMSG((m_links.size() + 1u <= m_maxShaders), "Amount of shaders exceeds maxShaderCount");
 		const uint32_t	shaderIndex = m_stageToCount.at(type) - 1u;
@@ -129,11 +130,12 @@ auto ShaderObjectCollection::addFromFile (VkShaderStageFlagBits type, add_cref<s
 	return {};
 }
 
-auto ShaderObjectCollection::addFromFile (VkShaderStageFlagBits type, add_cref<std::string> fileName, add_cref<ShaderLink> parent,
-										  add_cref<strings> includePaths, add_cref<std::string> entryName,
-										  bool verbose) -> ShaderLink
+auto ShaderObjectCollection::addFromFile (
+	VkShaderStageFlagBits type, add_cref<std::string> fileName, add_cref<ShaderLink> parent,
+	add_cref<strings> includePaths, add_cref<std::string> preamble, add_cref<std::string> entryName,
+	bool verbose) -> ShaderLink
 {
-	if (_addFromFile(type, fileName, includePaths, entryName, verbose).second != INVALID_UINT32)
+	if (_addFromFile(type, fileName, includePaths, preamble, entryName, verbose).second != INVALID_UINT32)
 	{
 		ASSERTMSG((m_links.size() + 1u <= m_maxShaders), "Amount of shaders exceeds maxShaderCount");
 		const uint32_t	shaderIndex = m_stageToCount.at(type) - 1u;
@@ -306,7 +308,8 @@ int ShaderObjectCollection::create (add_cref<Version> vulkanVer, add_cref<Versio
 				: "There must be at least one shader to create");
 
 	add_cref<ZDeviceInterface>			di		= m_device.getInterface();
-	ASSERTMSG(di.isShaderObjectEnabled(), "ERROR: \"" VK_EXT_SHADER_OBJECT_EXTENSION_NAME "\" not supported");
+	ASSERTMSG(di.isShaderObjectEnabled(), "ERROR: \"" VK_EXT_SHADER_OBJECT_EXTENSION_NAME "\" "
+											"not supported or not initialized");
 
 	add_ref<ProgressRecorder>			progressRecorder = m_device.getParamRef<ZPhysicalDevice>()
 															.getParamRef<ZInstance>().getParamRef<ProgressRecorder>();
@@ -408,6 +411,12 @@ void ShaderObjectCollection::buildAndVerify (add_cref<Version> vulkanVer, add_cr
 	{
 		create(vulkanVer, spirvVer, links, true);
 	}
+}
+
+void vtfDestroyShaderEXT (void_cptr obj, VkDevice dev, VkShaderEXT sh, const VkAllocationCallbacks* cbs)
+{
+	add_cref<ZDeviceInterface> di = reinterpret_cast<add_cptr<ZDevice>>(obj)->getInterface();
+	VTF_CALL_CHECK(di.vkDestroyShaderEXT, dev, sh, cbs);
 }
 
 ZShaderObject ShaderObjectCollection::getShader (VkShaderStageFlagBits stage, uint32_t index)

@@ -1,9 +1,20 @@
 if(DESCRIPTOR_HEAP_AVAILABLE)
-    set(descriptor_heap_files vtfDSBMgrDescriptorHeap.cpp)
+    set(descriptor_heap_files
+		vtfDescriptorHeap.cpp
+		vtfDescriptorHeap.hpp
+		vtfDSBMgrDescriptorHeap.cpp)
+endif()
+
+if (SELF_TESTS)
+	add_definitions(-DSELF_TESTS=1)
+	set(framework_self_tests_files
+			vtfDSBMgrSelfTests.cpp
+		)
 endif()
 
 set(framework_files
 	vtf_libs_version.hpp
+	${framework_self_tests_files}
 	demangle.hpp
 	demangle.cpp
 	stb_image.cpp

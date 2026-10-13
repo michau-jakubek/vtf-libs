@@ -87,9 +87,9 @@ public:
 	{
 	public:
 		typedef std::vector<ZFramebuffer> Framebuffers;
-		typedef std::vector<ZNonDeletableImage> Images;
+		typedef std::vector<ZNonDeletableImage> PresentableImages;
 		friend class Canvas;
-		Swapchain (add_cref<Canvas>);
+		Swapchain (add_cref<Canvas>, const span::span<ZImageView> framebufferImages);
 		Swapchain (Swapchain&&) = delete;
 		~Swapchain ();
 		add_cref<Canvas>			canvas;
@@ -97,8 +97,9 @@ public:
 		add_cref<VkViewport>		viewport;
 		add_cref<VkRect2D>			scissor;
 		add_cref<VkExtent2D>		extent;
-		add_cref<Images>			images;
+		add_cref<PresentableImages>	presentableImages;
 		add_cref<Framebuffers>		framebuffers;
+		const span::span<ZImageView>fbImages;
 		add_cref<uint32_t>			framebufferCount;
 		add_cref<uint32_t>			refreshCount;
 		add_cref<ZRenderPass>		renderPass;	// accessible after recreation
@@ -107,12 +108,12 @@ public:
 		add_cref<bool> recreateFlag;
 	private:
 		// If rp has no handle then creates only images, otherwise views and framebuffers as well
-		void createFramebuffers (uint32_t minImageCount, ZRenderPass rp, VkImageUsageFlags imageUsages);
+		void createFramebuffers (uint32_t minImageCount, ZRenderPass rp, VkImageUsageFlags presentableImageUsages);
 		void destroyFramebuffers ();
 		void resetRecreateFlag () { m_recreateFlag = false; }
         auto pickPresentMode () -> VkPresentModeKHR;
 		VkSwapchainKHR				m_handle;
-		Images						m_images;
+		PresentableImages			m_presentableImages;
 		Framebuffers				m_framebuffers;
 		uint32_t					m_refreshCount;
 		VkViewport					m_viewport;
@@ -224,7 +225,16 @@ public:
 												 ZRenderPass					renderPass,
 												 std::reference_wrapper<int>	drawTrigger,
 												 OnIdle							onIdle = {},
-												 OnAfterRecording				onAfterRecording = {});
+												 OnAfterRecording				onAfterRecording = {},
+												 ZCommandPool					graphicsCommandPool = {});
+	int						run					(OnCommandRecording				onCommandRecording,
+												 ZRenderPass					renderPass,
+												 const span::span<ZImageView>	framebufferImages,
+												 std::reference_wrapper<int>	drawTrigger,
+												 OnIdle							onIdle = {},
+												 OnAfterRecording				onAfterRecording = {},
+												 ZCommandPool					graphicsCommandPool = {});
+
 	int						run					(OnSubcommandRecordingThenBlit	onCommandRecordingThenBlit,
 												 add_cref<std::vector<ZQueue>>	threadQueues);
 

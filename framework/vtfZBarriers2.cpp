@@ -63,13 +63,12 @@ VkBufferMemoryBarrier2 ZBufferMemoryBarrier2::operator ()() const
 	return static_cast<add_cref<VkBufferMemoryBarrier2>>(*this);
 }
 
-ZImageMemoryBarrier2::ZImageMemoryBarrier2 (add_ptr<void> pNext)
-	: m_image()
+ZImageMemoryBarrier2::ZImageMemoryBarrier2 ()
+	: m_image(), m_fromView(false)
 {
 	add_ref<VkImageMemoryBarrier2>	barrier(*this);
 	barrier = { };
 	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-	barrier.pNext = pNext;
 }
 
 ZImageMemoryBarrier2::ZImageMemoryBarrier2 (ZImage image,	Access srcAccess, Stage srcStage,
@@ -84,7 +83,7 @@ ZImageMemoryBarrier2::ZImageMemoryBarrier2 (ZImage image,
 											Access dstAccess, Stage dstStage,
 											VkImageLayout targetLayout, add_cref<VkImageSubresourceRange> subresourceRange,
 											add_ptr<void> pNext)
-	: m_image(image)
+	: m_image(image), m_fromView(false)
 {
 	add_ref<VkImageMemoryBarrier2>	barrier(*this);
 
@@ -102,11 +101,45 @@ ZImageMemoryBarrier2::ZImageMemoryBarrier2 (ZImage image,
 	barrier.subresourceRange	= subresourceRange;
 }
 
+ZImageMemoryBarrier2::ZImageMemoryBarrier2 (ZImageView view, Access srcAccess, Stage srcStage,
+											Access dstAccess, Stage dstStage,
+											VkImageLayout targetLayout, add_ptr<void> pNext)
+	: ZImageMemoryBarrier2(view, srcAccess, srcStage, dstAccess, dstStage, targetLayout,
+							view.getParamRef<VkImageViewCreateInfo>().subresourceRange, pNext)
+{
+}
+
+ZImageMemoryBarrier2::ZImageMemoryBarrier2 (ZImageView view, Access srcAccess, Stage srcStage,
+											Access dstAccess, Stage dstStage,
+											VkImageLayout targetLayout, add_cref<VkImageSubresourceRange>, add_ptr<void> pNext)
+	: m_image(imageViewGetImage(view)), m_fromView(true)
+{
+	add_ref<VkImageMemoryBarrier2>	barrier(*this);
+
+	barrier.sType				= VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+	barrier.pNext				= pNext;
+	barrier.oldLayout			= VK_IMAGE_LAYOUT_UNDEFINED;
+	barrier.newLayout			= targetLayout;
+	barrier.srcAccessMask		= static_cast<VkAccessFlags2>(srcAccess);
+	barrier.srcStageMask		= static_cast<VkPipelineStageFlags2>(srcStage);
+	barrier.dstAccessMask		= static_cast<VkAccessFlags2>(dstAccess);
+	barrier.dstStageMask		= static_cast<VkPipelineStageFlags2>(dstStage);
+	barrier.srcQueueFamilyIndex	= VK_QUEUE_FAMILY_IGNORED;
+	barrier.dstQueueFamilyIndex	= VK_QUEUE_FAMILY_IGNORED;
+	barrier.image				= *m_image;
+	barrier.subresourceRange	= subresourceRange;
+}
+
 VkImageMemoryBarrier2 ZImageMemoryBarrier2::operator ()()
 {
 	VkImageMemoryBarrier2 barrier(static_cast<add_ref<VkImageMemoryBarrier2>>(*this));
 	barrier.oldLayout = imageGetLayout(m_image);
 	imageResetLayout(m_image, barrier.newLayout);
+	if (m_fromView)
+	{
+		barrier.oldLayout = imageGetLayout(m_image, barrier.subresourceRange);
+		imageResetLayout(m_image, barrier.newLayout, barrier.subresourceRange);
+	}
 	return barrier;
 }
 

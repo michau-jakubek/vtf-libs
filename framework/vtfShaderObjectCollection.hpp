@@ -19,12 +19,12 @@ struct ShaderObjectCollection : _GlSpvProgramCollection
 							  VkShaderStageFlagBits nextStage = VK_SHADER_STAGE_FLAG_BITS_MAX_ENUM,
 							  add_cref<strings> includePaths = {}, add_cref<std::string> entryName = "main") -> ShaderLink override;
 	virtual auto addFromFile (VkShaderStageFlagBits type, add_cref<std::string> fileName, add_cref<ShaderLink> parent,
-							  add_cref<strings> includePaths = {}, add_cref<std::string> entryName = "main",
-							  bool verbose = true) -> ShaderLink override;
+							  add_cref<strings> includePaths = {}, add_cref<std::string> preamble = {},
+							  add_cref<std::string> entryName = "main", bool verbose = true) -> ShaderLink override;
 	virtual auto addFromFile (VkShaderStageFlagBits type, add_cref<std::string> fileName,
 							  VkShaderStageFlagBits nextStage = VK_SHADER_STAGE_FLAG_BITS_MAX_ENUM,
-							  add_cref<strings> includePaths = {}, add_cref<std::string> entryName = "main",
-							  bool verbose = true) -> ShaderLink override;
+							  add_cref<strings> includePaths = {}, add_cref<std::string> preamble = {},
+							  add_cref<std::string> entryName = "main", bool verbose = true) -> ShaderLink override;
 
 	// If version(s) is valid then it will be applied
 	// otherwise they will be taken from buildAndVerify() method parameters.

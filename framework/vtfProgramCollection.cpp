@@ -488,6 +488,9 @@ ProgramCollection::getAvailableCompilerList (bool glslangValidator)
 * ========================================
 *   -I<dir>     add dir to the include search path; includer's directory
 *               is searched first, followed by left-to-right order of -I
+*   -D          input is HLSL (this is the default when any suffix is .hlsl)
+*   -D<name[=def]> | --D <name[=def]> | --define-macro <name[=def]>
+*               define a pre-processor macro
 *   -S <stage>  uses specified stage rather than parsing the file extension
 *               choices for <stage> are vert, tesc, tese, geom, frag, or comp
 *   -V[ver]     create SPIR-V binary, under Vulkan semantics; turns on -l;
@@ -520,10 +523,10 @@ ProgramCollection::getAvailableCompilerList (bool glslangValidator)
 static std::string maybe_quoted (add_cref<std::string> s) { return s; }
 
 static auto makeCompileGlslCommand (VkShaderStageFlagBits stage,
-									const strings& codeAndEntryAndIncludes,
-									const Version& vulkanVer, const Version& spirvVer,
-									const bool enableValidation, const std::string& compilerExecutable,
-									const fs::path& input, const fs::path& output) -> std::string
+									add_cref<strings> codeAndEntryAndIncludes,
+									add_cref<Version> vulkanVer, add_cref<Version> spirvVer,
+									const bool enableValidation, add_cref<std::string> compilerExecutable,
+									add_cref<fs::path> input, add_cref<fs::path> output) -> std::string
 {
 	const char* space = " ";
 
@@ -535,6 +538,7 @@ static auto makeCompileGlslCommand (VkShaderStageFlagBits stage,
 	{
 		cmd << "-I" << codeAndEntryAndIncludes.at(j) << space;
 	}
+	cmd << codeAndEntryAndIncludes.at(ProgramCollection::StageToCode::preamble) << space;
 	cmd << "--target-env vulkan" << vulkanVer.nmajor << "." << vulkanVer.nminor << space;
 	cmd << "--target-env spirv" << spirvVer.nmajor << "." << spirvVer.nminor << space;
 	if (enableValidation)
@@ -555,9 +559,9 @@ static auto makeCompileGlslCommand (VkShaderStageFlagBits stage,
 	return cmd.str();
 }
 
-static auto makeCompileSpvCommand (const Version& vulkanVer, const Version& spirvVer,
-								   const std::string& compilerExecutable,
-								   const fs::path& input, const fs::path& output) -> std::string
+static auto makeCompileSpvCommand (add_cref<Version> vulkanVer, add_cref<Version> spirvVer,
+								   add_cref<std::string> compilerExecutable,
+								   add_cref<fs::path> input, add_cref<fs::path> output) -> std::string
 {
 	const char* space = " ";
 	std::stringstream cmd;
@@ -631,6 +635,7 @@ bool verifyShaderCode (uint32_t shaderIndex, VkShaderStageFlagBits stage,
 	add_cref<std::string> shaderOriginalCode = codeAndEntryAndIncludes[ProgramCollection::StageToCode::shaderOriginalCode];
 	add_cref<std::string> codeFileName = codeAndEntryAndIncludes[ProgramCollection::StageToCode::fileName];
 	add_cref<std::string> shaderHdr = codeAndEntryAndIncludes[ProgramCollection::StageToCode::header];
+	add_cref<std::string> preamble = codeAndEntryAndIncludes[ProgramCollection::StageToCode::preamble];
 	const bool isGlsl = shaderHdr.find("#version") != std::string::npos;
 
 	bool status = false;
@@ -729,7 +734,7 @@ bool verifyShaderCode (uint32_t shaderIndex, VkShaderStageFlagBits stage,
 			}
 			add_cref<std::string> offShaderCode(shaderOriginalCode.empty() ? tmpShaderCode : shaderOriginalCode);
 			add_cref<std::string> entryPoint = codeAndEntryAndIncludes[ProgramCollection::StageToCode::entryName];
-			binary = compileShader(offShaderCode, stage, entryPoint, isGlsl, enableValidation, spirvValArgs,
+			binary = compileShader(offShaderCode, stage, entryPoint, preamble, isGlsl, enableValidation, spirvValArgs,
 									genDisassmebly,	vulkanVer, spirvVer, binPath, asmPath, disassembly, errorCollection,
 									progressRecorder, status);
 		}
@@ -861,9 +866,10 @@ auto _GlSpvProgramCollection::_addFromText (VkShaderStageFlagBits type, add_cref
 	std::string header;
 	std::copy_n(code.begin(), 20, std::back_inserter(header));
 	const auto key = hintKey ? *hintKey : std::make_pair(type, m_stageToCount[type]++);
-	// [0]: glsl code, [1]: header, [2]: entry name, [3] file name, [4...]: include path(s)
+	// [0]: glsl code, [1]: header, [2]: preamble, [3]: entry name, [4] file name, [5...]: include path(s)
 	m_stageToCode[key].push_back(code);
 	m_stageToCode[key].push_back(header);
+	m_stageToCode[key].push_back(std::string());
 	m_stageToCode[key].push_back(entryName);
 	m_stageToCode[key].push_back(std::string());
 	for (size_t p = 0; p < includePaths.size(); ++p)
@@ -871,10 +877,11 @@ auto _GlSpvProgramCollection::_addFromText (VkShaderStageFlagBits type, add_cref
 	return key;
 }
 
-auto _GlSpvProgramCollection::_addFromFile (VkShaderStageFlagBits type,
-											add_cref<std::string> fileName, add_cref<strings> includePaths,
-											add_cref<std::string> entryName, bool verbose, add_cptr<StageAndIndex> hintKey)
-								-> _GlSpvProgramCollection::StageAndIndex
+auto _GlSpvProgramCollection::_addFromFile (
+	VkShaderStageFlagBits type,
+	add_cref<std::string> fileName, add_cref<strings> includePaths,
+	add_cref<std::string> preamble, add_cref<std::string> entryName,
+	bool verbose, add_cptr<StageAndIndex> hintKey) -> _GlSpvProgramCollection::StageAndIndex
 {
 	auto				key				= std::make_pair(VK_SHADER_STAGE_ALL, INVALID_UINT32);
 	const fs::path		basePath		(m_basePath);
@@ -889,9 +896,10 @@ auto _GlSpvProgramCollection::_addFromFile (VkShaderStageFlagBits type,
 		std::copy_n(begin, 20, std::back_inserter(header));
 		source_handle.close();
 		key = hintKey ? *hintKey : std::make_pair(type, m_stageToCount[type]++);
-		// [0]: glsl code, [1]: header, [2]: entry name, [3] file name, [4...]: include path(s)
+		// [0]: glsl code, [1]: header, [2]: preamble, [3]: entry name, [4] file name, [5...]: include path(s)
 		m_stageToCode[key].push_back(std::string());
 		m_stageToCode[key].push_back(header);
+		m_stageToCode[key].push_back(preamble);
 		m_stageToCode[key].push_back(entryName);
 		m_stageToCode[key].push_back(source_name);
 		for (size_t p = 0; p < includePaths.size(); ++p)
@@ -961,10 +969,11 @@ ProgramCollection::ProgramCollection (ZDevice device, add_cref<std::string> base
 }
 
 bool ProgramCollection::addFromFile (VkShaderStageFlagBits type,
-										   add_cref<std::string> fileName, add_cref<strings> includePaths,
-										   add_cref<std::string> entryName, bool verbose)
+									 add_cref<std::string> fileName, add_cref<strings> includePaths,
+									 add_cref<std::string> preamble, add_cref<std::string> entryName,
+	bool verbose)
 {
-	return _GlSpvProgramCollection::_addFromFile(type, fileName, includePaths, entryName, verbose)
+	return _GlSpvProgramCollection::_addFromFile(type, fileName, includePaths, preamble, entryName, verbose)
 										.second != INVALID_UINT32;
 }
 
@@ -1041,13 +1050,6 @@ void _GlSpvProgramCollection::_buildAndVerify (add_cref<Version> vulkanVer, add_
 		const auto k = std::get<1>(stageToCounts[j]);
 		const auto key = std::make_pair(stage, k);
 
-		/*
-		add_cref<strings> params = m_stageToCode[key];
-		add_cref<std::string> sShaderOriginalCode = params[shaderOriginalCode];
-		add_cref<std::string> sHeader = params[header];
-		add_cref<std::string> sEntryName = params[entryName];
-		add_cref<std::string> sFileName = params[fileName];
-		*/
 		if (const uint32_t k2 = std::get<2>(stageToCounts[j]); k2 == j)
 		{
 			std::string shaderFileName, errors;

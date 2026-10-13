@@ -4,7 +4,9 @@
 namespace vtf
 {
 
-size_t getDescriptorBindingSize (add_cref<VkPhysicalDeviceDescriptorBufferPropertiesEXT> p)
+using DescBuffProps = VkPhysicalDeviceDescriptorBufferPropertiesEXT;
+
+size_t getDescriptorBufferBindingSize (add_cref<DescBuffProps> p)
 {
     return std::max({ p.samplerDescriptorSize
         , p.combinedImageSamplerDescriptorSize
@@ -23,6 +25,35 @@ size_t getDescriptorBindingSize (add_cref<VkPhysicalDeviceDescriptorBufferProper
     });
 }
 
+VkDeviceSize getTypedDescriptorSize(add_cref<DescBuffProps> p, VkDescriptorType type)
+{
+    switch (type)
+    {
+    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+        return p.combinedImageSamplerDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+        return p.sampledImageDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+        return p.storageImageDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+        return p.uniformTexelBufferDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+        return p.storageTexelBufferDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+        return p.uniformBufferDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+        return p.storageBufferDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+        return p.inputAttachmentDescriptorSize;
+    case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+        return p.accelerationStructureDescriptorSize;
+    default:
+        break;
+    }
+    ASSERTFALSE("Unsupported descriptor type ", LayoutManager::descriptorTypeToString(type));
+    return 0;
+}
+
 bool DescriptorSetBindingManager::containsSamplers () const
 {
     for (add_cref<VkDescriptorSetLayoutBindingAndType> b : m_extbindings)
@@ -39,14 +70,13 @@ bool DescriptorSetBindingManager::containsSamplers () const
 struct DescriptorBufferManager : public DescriptorSetBindingManager
 {
     static void BakeBufferDescriptors(
-        add_cref<VkDescriptorSetLayoutBindingAndType> b,
+        add_cref<ExtBinding>        b,
         span::span<ZBuffer>         buffers,
         add_cref<ZDeviceInterface>  di,
         VkDevice                    device,
         VkDescriptorSetLayout       dsLayout,
         VkDeviceSize                layoutSize,
-        VkDeviceSize                uniformBufferDescriptorSize,
-        VkDeviceSize                storageBufferDescriptorSize,
+        add_cref<DescBuffProps>     dbp,
         add_ptr<uint8_t>            data)
     {
         VkDeviceSize descriptorOffset = 0u;
@@ -58,12 +88,12 @@ struct DescriptorBufferManager : public DescriptorSetBindingManager
         if (b.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
         {
             getInfo.data.pUniformBuffer = &addressInfo;
-            size = uniformBufferDescriptorSize;
+            size = dbp.uniformBufferDescriptorSize;
         }
         else
         {
             getInfo.data.pStorageBuffer = &addressInfo;
-            size = storageBufferDescriptorSize;
+            size = dbp.storageBufferDescriptorSize;
         }
         getInfo.type = b.descriptorType;
 
@@ -106,6 +136,39 @@ struct DescriptorBufferManager : public DescriptorSetBindingManager
             }
         }
     }
+
+    static void BakeImageDescriptors(
+        add_cref<ExtBinding>        b,
+        span::span<ZImageView>      views,
+        add_cref<ZDeviceInterface>  di,
+        VkDevice                    device,
+        VkDescriptorSetLayout       dsLayout,
+        VkDeviceSize                layoutSize,
+        add_cref<DescBuffProps>     dbp,
+        add_ptr<uint8_t>            data)
+    {
+        VkDeviceSize descriptorOffset = 0u;
+        VTF_CALL_CHECK(di.vkGetDescriptorSetLayoutBindingOffsetEXT, device, dsLayout, b.binding, &descriptorOffset);
+
+        const VkDeviceSize          size = getTypedDescriptorSize(dbp, b.descriptorType);
+        VkDescriptorImageInfo		imageInfo{};
+        VkDescriptorGetInfoEXT		getInfo = makeVkStruct();
+
+        ASSERTMSG(views.count == b.descriptorCount, views.count, " <> ", b.descriptorCount);
+        static_assert(std::is_union_v<decltype(getInfo.data)>, "???");
+        getInfo.type = b.descriptorType;
+        getInfo.data.pStorageImage = &imageInfo;
+
+        for (uint32_t arrayElement = 0; arrayElement < b.descriptorCount; ++arrayElement)
+        {
+            imageInfo.imageView = b.isNull ? VK_NULL_HANDLE : *views[arrayElement];
+            imageInfo.imageLayout = b.imageLayout;
+
+            ASSERTMSG((descriptorOffset + size) <= layoutSize, "???");
+            VTF_CALL_CHECK(di.vkGetDescriptorEXT, device, &getInfo, size, (data + descriptorOffset));
+            descriptorOffset += size;
+        }
+    }
 };
 
 ZBuffer DescriptorSetBindingManager::createDescriptorBuffer (ZDescriptorSetLayout dsLayout)
@@ -114,8 +177,6 @@ ZBuffer DescriptorSetBindingManager::createDescriptorBuffer (ZDescriptorSetLayou
                 & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
               "Cannot create descriptor buffer when layout wasn't created with "
               "VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT");
-
-    assertDoubledBindings();
 
     const uint32_t myID = getIdentifier();
     const uint32_t dsLayoutID = dsLayout.getParam<ZDistType<LayoutIdentifier, uint32_t>>();
@@ -147,7 +208,7 @@ ZBuffer DescriptorSetBindingManager::createDescriptorBuffer (ZDescriptorSetLayou
                             *device, *memory, 0u, layoutSize, (VkMemoryMapFlags)0, reinterpret_cast<void**>(&data)));
     std::fill_n(data, layoutSize, '\0');
 
-    for (add_cref<VkDescriptorSetLayoutBindingAndType> b : m_extbindings)
+    for (add_cref<ExtBinding> b : m_extbindings)
     {
         ASSERTMSG(b.descriptorType != VK_DESCRIPTOR_TYPE_MUTABLE_EXT,
                   "In the descriptor-buffer model, none of the binding can be MUTABLE_EXT");
@@ -168,9 +229,7 @@ ZBuffer DescriptorSetBindingManager::createDescriptorBuffer (ZDescriptorSetLayou
         {
             DescriptorBufferManager::BakeBufferDescriptors(
                 b, span::make_span(m_buffers, b.resourceIndex, b.resourceCount),
-                di, *device, *dsLayout, layoutSize,
-                dbp.uniformBufferDescriptorSize, dbp.storageBufferDescriptorSize,
-                data);
+                di, *device, *dsLayout, layoutSize, dbp, data);
             alreadyWritten = true;
         }
         break;
@@ -178,36 +237,25 @@ ZBuffer DescriptorSetBindingManager::createDescriptorBuffer (ZDescriptorSetLayou
         case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
         case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
         {
-            if (false == b.isNull)
-            {
-                ZImageView	view = b.view;
-                imageInfo.imageView = *view;
-                imageInfo.imageLayout = b.imageLayout;
-            }
-            if (b.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-            {
-                getInfo.data.pStorageImage = &imageInfo;
-                writeDescriptorSize = dbp.storageImageDescriptorSize;
-            }
-            else
-            {
-                getInfo.data.pSampledImage = &imageInfo;
-                writeDescriptorSize = dbp.sampledImageDescriptorSize;
-            }
+            DescriptorBufferManager::BakeImageDescriptors(
+                b, span::make_span(m_imageViews, b.resourceIndex, b.resourceCount),
+                di, *device, *dsLayout, layoutSize, dbp, data);
+            alreadyWritten = true;
         }
         break;
         case VK_DESCRIPTOR_TYPE_SAMPLER:
         {
-            getInfo.data.pSampler = b.isNull ? nullptr : b.sampler.ptr();
-            writeDescriptorSize = dbp.samplerDescriptorSize;
+            //getInfo.data.pSampler = b.isNull ? nullptr : b.sampler.ptr();
+            //writeDescriptorSize = dbp.samplerDescriptorSize;
+            ASSERT_NOT_IMPLEMENTED();
         }
         break;
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
         {
             if (false == b.isNull)
             {
-                ZImageView	view = b.view;
-                ZSampler	samp = b.sampler;
+                ZImageView	view = m_imageViews[b.resourceIndex];
+                ZSampler	samp = m_samplers[b.resourceIndex >> 16];
                 if (dbp.combinedImageSamplerDescriptorSingleArray)
                 {
                     // TODO

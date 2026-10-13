@@ -179,6 +179,7 @@ bool RTShaderCollection::addFromFile(
 	VkShaderStageFlagBits	stage,
 	add_cref<std::string>	fileName,
 	add_cref<strings>		includePaths,
+	add_cref<std::string>	preamble,
 	add_cref<std::string>	entryName,
 	bool					verbose)
 {
@@ -191,12 +192,12 @@ bool RTShaderCollection::addFromFile(
 	{
 		const auto oldKey = key;
 		m_stageToCode[key].clear();
-		_addFromFile(stage, fileName, includePaths, entryName, verbose, &key);
+		_addFromFile(stage, fileName, includePaths, preamble, entryName, verbose, &key);
 		ASSERTION(oldKey == key);
 	}
 	else
 	{
-		key = _addFromFile(stage, fileName, includePaths, entryName, verbose, nullptr);
+		key = _addFromFile(stage, fileName, includePaths, preamble, entryName, verbose, nullptr);
 		m_shaders.insert({ logicalGroup, makeLink(key) });
 	}
 
@@ -209,6 +210,7 @@ bool RTShaderCollection::addFromFile(
 	VkShaderStageFlagBits	stage,
 	add_cref<std::string>	fileName,
 	add_cref<strings>		includePaths,
+	add_cref<std::string>	preamble,
 	add_cref<std::string>	entryName,
 	bool					verbose)
 {
@@ -221,12 +223,12 @@ bool RTShaderCollection::addFromFile(
 	{
 		const auto oldKey = key;
 		m_stageToCode[key].clear();
-		_addFromFile(stage, fileName, includePaths, entryName, verbose, &key);
+		_addFromFile(stage, fileName, includePaths, preamble, entryName, verbose, &key);
 		ASSERTION(oldKey == key);
 	}
 	else
 	{
-		key = _addFromFile(stage, fileName, includePaths, entryName, verbose, nullptr);
+		key = _addFromFile(stage, fileName, includePaths, preamble, entryName, verbose, nullptr);
 		m_shaders.insert({ combineGroups(logicalGroup, maskedHitGroup), makeLink(key) });
 	}
 

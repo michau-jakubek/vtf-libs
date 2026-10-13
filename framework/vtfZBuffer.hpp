@@ -28,7 +28,7 @@ ZBuffer			createBuffer	(ZDevice device, VkDeviceSize size, ZBufferUsageFlags usa
 
 template<class X>
 ZBuffer			createBuffer	(ZDevice device, uint32_t elements = 1u,
-								 ZBufferUsageFlags usage = ZBufferUsageFlags(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+								 ZBufferUsageFlags usage = ZBufferUsageStorageUniform,
 								 ZMemoryPropertyFlags properties = ZMemoryPropertyHostFlags,
 								 ZBufferCreateFlags flags = ZBufferCreateFlags())
 {
@@ -290,7 +290,7 @@ struct BufferTexelAccess_ComponentType<VecX<ElementType, N>>
 template<class ElementType>
 struct BufferTexelAccess : namespace_hidden::BufferTexelAccess_
 {
-	BufferTexelAccess (ZBuffer buffer, uint32_t width, uint32_t height, uint32_t depth = 1u, uint32_t startElement = 0u)
+	BufferTexelAccess (ZBuffer buffer, uint32_t width, uint32_t height = 1u, uint32_t depth = 1u, uint32_t startElement = 0u)
 		: BufferTexelAccess_ (buffer, static_cast<uint32_t>(sizeof(ElementType)), width, height, depth, startElement,
 							  namespace_hidden::BufferTexelAccess_ComponentType<ElementType>::type) {}
 	add_ref<ElementType>	at (uint32_t x, uint32_t y, uint32_t z = 0)

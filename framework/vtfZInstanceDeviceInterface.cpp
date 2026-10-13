@@ -53,15 +53,12 @@ void ZInstanceInterface::initialize (VkInstance instance)
 	}
 }
 
-PFN_vkDestroyShaderEXT ZDeviceInterface::mDestroyShaderEXT;
-
 void ZDeviceInterface::initialize (VkInstance instance, VkDevice device)
 {
 	if (initialized) return;
 	const PFN_vkGetDeviceProcAddr devProc = getDriverGetDeviceProcAddr();
 	const PFN_vkGetInstanceProcAddr instProc = getDriverGetInstanceProcAddr();
 	init(instance, instProc, device, devProc);
-	mDestroyShaderEXT = this->vkDestroyShaderEXT;
 	initialized = true;
 }
 

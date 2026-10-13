@@ -49,6 +49,7 @@ std::unique_ptr<OneShotCommandBuffer> createOneShotCommandBuffer (ZCommandPool c
 ZCommandPool	createCommandPool (ZDevice device, ZQueue queue, VkCommandPoolCreateFlags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
 ZCommandBuffer	allocateCommandBuffer (ZCommandPool commandPool, bool primary = true, const void* pNext = nullptr);
 ZCommandBuffer	createCommandBuffer (ZCommandPool commandPool, bool primary = true, const void* pNext = nullptr);
+ZCommandBuffer	makeCommandBufferReference (VkCommandBuffer commandBuffer, ZCommandPool commandPool, bool primary = true);
 ZCommandPool	commandBufferGetCommandPool (ZCommandBuffer commandBuffer);
 void			commandBufferReset (ZCommandBuffer commandBuffer);
 void			commandBufferEnd (ZCommandBuffer commandBuffer);
@@ -81,6 +82,8 @@ void			commandBufferBindResourceHeap (ZCommandBuffer cmd, ZBuffer heapBuffer);
 void			commandBufferPushData (ZCommandBuffer cmd, uint32_t offset, add_cptr<void> data, std::size_t size);
 #endif // DESCRIPTOR_HEAP_AVAILABLE
 void			commandBufferDispatch (ZCommandBuffer cmd, const UVec3& workGroupCount = UVec3(1,1,1));
+void			commandBufferDraw (ZCommandBuffer cmd, add_cref<VertexInput>, uint32_t vertexBinding = 0u,
+									uint32_t instanceCount = 1u, uint32_t firstVertex = 0u, uint32_t firstInstance = 0u);
 
 ZRenderPassBeginInfo commandBufferBeginRenderPass (ZCommandBuffer cmd, ZFramebuffer framebuffer,
 												   VkSubpassContents = VK_SUBPASS_CONTENTS_INLINE);

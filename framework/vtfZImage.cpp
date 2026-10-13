@@ -140,6 +140,11 @@ ZImage createImage (ZDevice device, VkFormat format, VkImageType type, uint32_t 
 	const auto effectiveLevels	= (INVALID_UINT32 == mipLevels) ? availableLevels : mipLevels ? std::min(mipLevels, availableLevels) : 1;
 	const auto callbacks		= device.getParam<VkAllocationCallbacksPtr>();
 
+	ASSERTMSG(layers * effectiveLevels <= ZImageMaxLayers * ZImageMaxLevels,
+		"layers:", layers, ", effectiveLevels:", effectiveLevels, ", layers*effectiveLevels:", (layers * effectiveLevels),
+		", ZImageMaxLayers:", ZImageMaxLayers, ", ZImageMaxLevels:", ZImageMaxLevels,
+		", ZImageMaxLayers*ZImageMaxLevels:", (ZImageMaxLayers * ZImageMaxLevels));
+
 	const VkImageTiling			tiling	= VK_IMAGE_TILING_OPTIMAL;
 	const VkImageCreateFlags	flags	= (layers == 6u) ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : VkImageCreateFlagBits(0);
 	VkImageFormatProperties		props	{};
@@ -202,7 +207,12 @@ ZImage createImage (ZDevice device, VkFormat format, VkImageType type, uint32_t 
 
     VKASSERT(VTF_CALL_CHECK(di.vkBindImageMemory, *device, image, *allocations.at(0), 0u));
 
-	return ZImage::create(image, device, callbacks, imageInfo, allocations.at(0), memRequirements.size);
+	std::array<VkImageLayout, (ZImageMaxLayers* ZImageMaxLevels)> layouts{};
+	for (uint32_t layer = 0; layer < layers; ++layer) {
+		for (uint32_t level = 0; level < effectiveLevels; ++level)
+			layouts[layer * effectiveLevels + level] = imageInfo.initialLayout;
+	}
+	return ZImage::create(image, device, callbacks, imageInfo, allocations.at(0), memRequirements.size, layouts);
 }
 
 ZNonDeletableImage::ZNonDeletableImage () : ZImage()
@@ -211,7 +221,7 @@ ZNonDeletableImage::ZNonDeletableImage () : ZImage()
 }
 
 ZNonDeletableImage:: ZNonDeletableImage (VkImage image, add_cref<ZDevice> device, add_cref<VkImageCreateInfo> info, add_cref<VkDeviceSize> size)
-	: ZImage(image, device, device.getParam<VkAllocationCallbacksPtr>(), info, ZDeviceMemory(), size)
+	: ZImage(image, device, device.getParam<VkAllocationCallbacksPtr>(), info, ZDeviceMemory(), size, {})
 {
 	super::get()->routine = nullptr;
 }
@@ -482,8 +492,14 @@ ZImageView createImageView (ZImage image, VkFormat format,
 	ZDevice						device		= image.getParam<ZDevice>();
 	VkAllocationCallbacksPtr	callbacks	= device.getParam<VkAllocationCallbacksPtr>();
 
-	ASSERTION((arrayLayers != 0) && (baseArrayLayer < imageInfo.arrayLayers) && ((baseArrayLayer + arrayLayers) <= imageInfo.arrayLayers));
-	ASSERTION((mipLevels != 0) && (baseMipLevel < imageInfo.mipLevels) && ((baseMipLevel + mipLevels) <= imageInfo.mipLevels));
+	ASSERTMSG(baseMipLevel < imageInfo.mipLevels, baseMipLevel, " < ", imageInfo.mipLevels);
+	ASSERTMSG(baseArrayLayer < imageInfo.arrayLayers, baseArrayLayer, " < ", imageInfo.arrayLayers);
+	if (INVALID_UINT32 == mipLevels) mipLevels = imageInfo.mipLevels - baseMipLevel;
+	if (INVALID_UINT32 == arrayLayers) arrayLayers = imageInfo.arrayLayers - baseArrayLayer;
+	ASSERTMSG(baseMipLevel + mipLevels <= imageInfo.mipLevels,
+		baseMipLevel, " + ", mipLevels, " <= ", imageInfo.mipLevels);
+	ASSERTMSG(baseArrayLayer + arrayLayers <= imageInfo.arrayLayers,
+		baseArrayLayer, " + ", arrayLayers, " <= ", imageInfo.arrayLayers);
 
 	const VkFormat				applyFormat	= (VK_FORMAT_UNDEFINED == format) ? imageInfo.format : format;
 	const VkImageAspectFlags	applyAspect	= (VK_IMAGE_ASPECT_FLAG_BITS_MAX_ENUM == aspect) ? formatGetAspectMask(applyFormat) : aspect;
@@ -570,25 +586,60 @@ VkImageLayout imageGetLayout (ZImage image)
 	return imageGetCreateInfo(image).initialLayout;
 }
 
-VkImageLayout imageResetLayout (ZImage image, VkImageLayout layout)
+VkImageLayout imageGetLayout (ZImage image, add_cref<VkImageSubresourceRange> range)
+{
+	add_cref<VkImageCreateInfo> imageInfo = image.getParamRef<VkImageCreateInfo>();
+	ASSERTION(range.baseArrayLayer < imageInfo.arrayLayers && range.baseMipLevel < imageInfo.mipLevels);
+	ASSERTION(range.layerCount * range.levelCount <= ZImageMaxLayers * ZImageMaxLevels);
+	add_cref<std::array<VkImageLayout, (ZImageMaxLayers* ZImageMaxLevels)>> layouts =
+		image.getParamRef<std::array<VkImageLayout, (ZImageMaxLayers * ZImageMaxLevels)>>();
+	VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+	for (uint32_t layer = 0; layer < range.layerCount; ++layer)
+		for (uint32_t level = 0; level < range.levelCount; ++level)
+		{
+			const auto tmp = layouts[(range.baseArrayLayer + layer) * imageInfo.mipLevels + range.baseMipLevel + level];
+			if (layer == 0 && level == 0)
+				layout = tmp;
+			else
+			{
+				ASSERTMSG(tmp == layout, "Mismatch image layout at layer ", layer,
+					" level ", level, " ", imageLayoutToString(layout), " <> ", imageLayoutToString(tmp));
+			}
+		}
+	return layout;
+}
+
+void imageResetLayout (ZImage image, VkImageLayout layout)
 {
 	VkImageCreateInfo& info = image.getParamRef<VkImageCreateInfo>();
-	VkImageLayout oldLayout = info.initialLayout;
 	info.initialLayout = layout;
-	return oldLayout;
 }
 
-void imageResetLayout (add_ref<std::vector<ZImage>> images, VkImageLayout layout)
+std::string imageLayoutToString (VkImageLayout layout)
 {
-	for (add_ref<ZImage> i : images)
-	{
-		i.getParamRef< VkImageCreateInfo>().initialLayout = layout;
-	}
+	return vk::to_string(static_cast<vk::ImageLayout>(layout));
 }
 
-VkImageLayout imageResetLayout (ZImageView view, VkImageLayout layout)
+void imageResetLayout (ZImageView view, VkImageLayout layout, add_cref<VkImageSubresourceRange> range)
 {
-	return imageResetLayout(view.getParam<ZImage>(), layout);
+	imageResetLayout(imageViewGetImage(view), layout, range);
+}
+
+void imageResetLayout (ZImage image, VkImageLayout layout, add_cref<VkImageSubresourceRange> range)
+{
+	add_cref<VkImageCreateInfo> imageInfo = image.getParamRef<VkImageCreateInfo>();
+	ASSERTION(range.baseArrayLayer < imageInfo.arrayLayers && range.baseMipLevel < imageInfo.mipLevels);
+	ASSERTION(range.layerCount * range.levelCount <= ZImageMaxLayers * ZImageMaxLevels);
+	add_ref<std::array<VkImageLayout, (ZImageMaxLayers* ZImageMaxLevels)>> layouts =
+		image.getParamRef<std::array<VkImageLayout, (ZImageMaxLayers * ZImageMaxLevels)>>();
+	for (uint32_t layer = 0; layer < range.layerCount; ++layer)
+		for (uint32_t level = 0; level < range.levelCount; ++level)
+			layouts[(range.baseArrayLayer + layer) * imageInfo.mipLevels + range.baseMipLevel + level] = layout;
+}
+
+void imageResetLayout (ZImageView view, VkImageLayout layout)
+{
+	imageResetLayout(view, layout, view.getParamRef<VkImageViewCreateInfo>().subresourceRange);
 }
 
 VkImageSubresourceRange	imageMakeSubresourceRange (ZImage image,
@@ -640,7 +691,8 @@ void imageCopyToBuffer (ZCommandBuffer commandBuffer,
 						VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage,
 						VkImageLayout targetImageLayout,
 						uint32_t baseLevel, uint32_t levelCount,
-						uint32_t baseLayer, uint32_t layerCount)
+						uint32_t baseLayer, uint32_t layerCount,
+						VkDeviceSize bufferOffset)
 {
 	ASSERTMSG(image.has_handle() && buffer.has_handle(), "Both image and buffer must have a handle");
 	add_cref<VkImageCreateInfo>	createInfo			= imageGetCreateInfo(image);
@@ -667,7 +719,6 @@ void imageCopyToBuffer (ZCommandBuffer commandBuffer,
 	ZBufferMemoryBarrier		postBufferBarrier	= makeBufferMemoryBarrier(
 				buffer,	VK_ACCESS_TRANSFER_WRITE_BIT, dstBufferAccess);
 
-	VkDeviceSize	bufferOffset	= 0;
 	std::vector<VkBufferImageCopy>	regions(layerCount * levelCount);
 
 	for (uint32_t layer = 0; layer < layerCount; ++layer)

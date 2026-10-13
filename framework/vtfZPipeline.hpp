@@ -6,6 +6,9 @@
 #include "vtfDSBMgr.hpp"
 #include "vtfVertexInput.hpp"
 #include "vtfZSpecializationInfo.hpp"
+#if DESCRIPTOR_HEAP_AVAILABLE
+  #include "vtfDescriptorHeap.hpp"
+#endif
 #include <memory>
 #include <tuple>
 
@@ -157,6 +160,7 @@ void updateKnownSettings (add_ref<ComputePipelineSettings> s, add_ref<ZSpecializ
 #if DESCRIPTOR_HEAP_AVAILABLE
 void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, ZDescriptorHeapMappings);
 #endif
+void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, ZDistType<FullSubgroups, bool>);
 void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<ZPipelineCreateFlags> flags);
 void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<UVec3> localSizeValues);
 void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializationInfo>, add_cref<IVec3> localSizeIndices);
@@ -192,6 +196,9 @@ void updateKnownSettings (add_ref<ComputePipelineSettings>, add_ref<ZSpecializat
  * - 'ZPipelineCreateFlags'     : Pipeline creation flags.
  * - 'ZDistType<Flags2, VkPipelineCreateFlags2>' : Pipeline creation flags available for Vulkan Header version
  *    yanger or equals to 1.4. Conventionaly wrapped in ZDistType<> do to flags is uint64_t type.
+ * - 'ZDistType<FullSubgroups, bool> : Enables VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT.
+ *    This flag needs "VK_EXT_subgroup_size_control" extension to be enabled.
+ *    For a shaders that use SPV_KHR_cooperative_matrix is sufficient to use SPIR-V 1.6 and Vulkan 1.3.
  * - `ZPipelineLayout`          : Traditional pipeline layout defining push constants and descriptor sets.
  * - `DescriptorHeapMappings`   : Bindless descriptor heap layouts and resource mappings (VK_EXT_descriptor_heap).
  * - `UVec3` (localSizeValues)  : Direct 3D local workgroup size dimensions (X, Y, Z).

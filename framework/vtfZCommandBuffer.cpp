@@ -33,6 +33,11 @@ ZCommandBuffer allocateCommandBuffer (ZCommandPool commandPool, bool primary, co
 	return createCommandBuffer(commandPool, primary, pNext);
 }
 
+void onZCommandBufferDestroying(void_ptr pZCommandBuffer)
+{
+	UNREF(pZCommandBuffer);
+}
+
 ZCommandBuffer createCommandBuffer (ZCommandPool commandPool, bool primary, const void* pNext)
 {
 	VkCommandBuffer	commandBuffer	= VK_NULL_HANDLE;
@@ -48,7 +53,15 @@ ZCommandBuffer createCommandBuffer (ZCommandPool commandPool, bool primary, cons
 
 	VKASSERT(VTF_CALL_CHECK(di.vkAllocateCommandBuffers, *device, &allocInfo, &commandBuffer));
 
-	return ZCommandBuffer::create(commandBuffer, device, commandPool, primary);
+	const VkBool32 undeletable = VK_FALSE;
+	return ZCommandBuffer::create(commandBuffer, device, commandPool, undeletable, primary, onZCommandBufferDestroying);
+}
+
+ZCommandBuffer makeCommandBufferReference(VkCommandBuffer commandBuffer, ZCommandPool commandPool, bool primary)
+{
+	const VkBool32 undeletable = VK_TRUE;
+	auto device = commandPool.getParam<ZDevice>();
+	return ZCommandBuffer::create(commandBuffer, device, commandPool, undeletable, primary, onZCommandBufferDestroying);
 }
 
 ZCommandPool commandBufferGetCommandPool (ZCommandBuffer commandBuffer)
@@ -464,6 +477,15 @@ void commandBufferDispatch (ZCommandBuffer cmd, const UVec3& workGroupCount)
 			"Too much worgroup count passed to dispatch function");
 	add_cref<ZDeviceInterface> di = cmd.getParam<ZDevice>().getInterface();
 	VTF_CALL_CHECK(di.vkCmdDispatch, *cmd, workGroupCount.x(), workGroupCount.y(), workGroupCount.z());
+}
+
+void commandBufferDraw (ZCommandBuffer cmd, add_cref<VertexInput> vi, uint32_t vertexBinding,
+						uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance)
+{
+	ZDevice						device	= cmd.getParam<ZDevice>();
+	add_cref<ZDeviceInterface>	di		= cmd.getParam<ZDevice>().getInterface();
+	VTF_CALL_CHECK(di.vkCmdDraw, *cmd,
+					vi.getVertexCount(vertexBinding), instanceCount, firstVertex, firstInstance);
 }
 
 extern uint32_t frameBufferTransitAttachments (ZRenderPass, ZFramebuffer, uint32_t subpass, std::optional<bool> initialLayout = {});
