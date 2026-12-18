@@ -44,7 +44,7 @@ struct GlobalAppFlags
 	uint32_t		physicalDeviceIndex;
 	uint32_t		vtfAsDllInstance;
 	uint32_t		verbose;
-	uint32_t		compilerIndex;
+    int32_t         compilerIndex; // if less than zero glslang API is used
 	char			tmpDir[_MAX_PATH];
 	std::string		cmdSignature; // filled in main.cpp::parseParams
 	std::string		assetsPath;

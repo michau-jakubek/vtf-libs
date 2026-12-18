@@ -180,6 +180,18 @@ uint32_t readFile (add_cref<fs::path> path, add_ref<std::vector<char>> buffer)
 	return length;
 }
 
+void streamFile (add_cref<fs::path> path, add_ref<std::ostream> stream)
+{
+    auto assertFile = [&] {
+        ASSERTFALSE("Unable to open or read from \"", path, "\"");
+    };
+    if (!fs::exists(path)) { assertFile(); return; }
+    std::basic_ifstream<char> s(path.c_str(), std::ios::binary);
+    if (!s.is_open()) { assertFile(); return; }
+    std::copy(std::istreambuf_iterator<char>(s), std::istreambuf_iterator<char>(),
+                            std::ostreambuf_iterator<char>(stream));
+}
+
 std::vector<uint8_t> base64_decode (add_cref<std::vector<char>> input)
 {
 	static const std::string base64_chars =

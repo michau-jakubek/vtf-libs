@@ -229,6 +229,8 @@ public:
 	template<class Data__> VkDeviceSize		readBinding					(uint32_t binding, Data__& data,
                                                                          BindingRW const& = BindingRW::Default) const;
 
+    using ResourceVariant = std::variant<ZBuffer, ZBufferView, ZImageView, ZSampler, std::pair<ZImageView, ZSampler>>;
+    template<class Resource> Resource       getBindingResource          (uint32_t binding, uint32_t arrayElement = 0u) const;
     uint32_t                                getBindingArrayElementCount (uint32_t binding) const;
     uint32_t								getBindingElementCount		(uint32_t binding, uint32_t arrayElement = 0u) const;
 	bool									containsSamplers			() const;
@@ -392,12 +394,16 @@ protected:
     VkDeviceSize		readBinding_			(std::type_index dataIndex, uint32_t binding,
                                                 add_ptr<uint8_t> data, VkDeviceSize bytes, size_t count, size_t size,
                                                 add_cref<BindingRW> rwInfo, Resize resize) const;
+    void                getBindingResource_     (add_ref<ResourceVariant> var, std::type_index varIndex,
+                                                uint32_t binding, uint32_t arrayElement) const;
 
 	ZPipelineLayout		createPipelineLayout_	(add_cref<ZPushConstants> pushConstants,
 												 std::initializer_list<ZDescriptorSetLayout> dsLayouts);
 #if defined(SELF_TESTS)
     static int selfTests(ZQueue);
 #endif
+
+    static void         assertArrayElement      (add_cref<ExtBinding> b, add_cref<BindingRW> rwInfo);
 
 private:
     ExtBindings                 m_extbindings;
@@ -493,6 +499,14 @@ template<class... PC__> ZPipelineLayout
 DescriptorSetBindingManager::createPipelineLayout (const ZPushRange<PC__>&... ranges)
 {
 	return createPipelineLayout_(ZPushConstants(ranges...), {});
+}
+
+template<class Resource> Resource DescriptorSetBindingManager::getBindingResource (uint32_t binding, uint32_t arrayElement) const
+{
+    ResourceVariant var;
+    auto varIndex = std::type_index(typeid(typename add_extent<Resource>::type));
+    getBindingResource_(var, varIndex, binding, arrayElement);
+    return std::get<Resource>(var);
 }
 
 template<class... PC__> ZPipelineLayout

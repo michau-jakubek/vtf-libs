@@ -140,7 +140,7 @@ diffMatrices(
 	add_cref<std::vector<float>> B,
 	uint32_t rowWidth, float eps)
 {
-	auto r = std::make_tuple(INVALID_SIZE_T, INVALID_SIZE_T, INVALID_SIZE_T);
+    auto r = std::make_tuple(INVALID_SIZE_T, A.size(), B.size());
 	if (A.size() != B.size())
 		return r;
 	if (A.size() % rowWidth)
@@ -161,6 +161,82 @@ diffMatrices(
 	return r;
 }
 
+bool sameMatrices(
+	add_cref<std::vector<float>> A,
+	add_cref<std::vector<float>> B,
+	uint32_t rowWidth, float eps)
+{
+	return std::get<0>(diffMatrices(A, B, rowWidth, eps)) == 0;
+}
+
+void loadMatrix(
+	span::span<float> rowMajorMatrix,
+	add_cref<span::span<const float>> sourceData,
+	const std::size_t rows, const std::size_t cols,
+	const std::size_t stride, bool colMajor,
+	const std::size_t sourceOffset)
+{
+	if (colMajor)
+	{
+		for (std::size_t n = 0; n < cols; ++n)
+		{
+			const std::size_t offset = sourceOffset + n * stride;
+			for (std::size_t m = 0; m < rows; ++m)
+				rowMajorMatrix.at(m * cols + n) = sourceData.at(offset + m);
+		}
+	}
+	else
+	{
+		for (std::size_t m = 0; m < rows; ++m)
+		{
+			const std::size_t offset = sourceOffset + m * stride;
+			for (std::size_t n = 0; n < cols; ++n)
+				rowMajorMatrix.at(m * cols + n) = sourceData.at(offset + n);
+		}
+	}
+}
+
+std::vector<float> loadMatrix(
+	add_cref<span::span<const float>> sourceData,
+	const std::size_t rows, const std::size_t cols,
+	const std::size_t stride, bool colMajor,
+	const std::size_t sourceOffset)
+{
+	std::vector<float> rowMajorMatrix(rows * cols);
+	loadMatrix(span::make_span(rowMajorMatrix),
+		sourceData, rows, cols, stride, colMajor, sourceOffset);
+	return rowMajorMatrix;
+}
+
+void storeMatrix(
+	span::span<const float> rowMajorMatrix,
+	// assume that data can accomodate at least
+	// destinationOffset + ((colMajor ? cols : rows) * stride)
+	add_ref<span::span<float>> destinationData,
+	const std::size_t rows, const std::size_t cols,
+	const std::size_t stride, bool colMajor,
+	const std::size_t destinationOffset)
+{
+	if (colMajor)
+	{
+		for (std::size_t n = 0; n < cols; ++n)
+		{
+			const std::size_t offset = destinationOffset + n * stride;
+			for (std::size_t m = 0; m < rows; ++m)
+				destinationData.at(offset + m) = rowMajorMatrix.at(m * cols + n);
+		}
+	}
+	else
+	{
+		for (std::size_t m = 0; m < rows; ++m)
+		{
+			const std::size_t offset = destinationOffset + m * stride;
+			for (std::size_t n = 0; n < cols; ++n)
+				destinationData.at(offset + n) = rowMajorMatrix.at(m * cols + n);
+		}
+	}
+}
+
 std::vector<float> makeIdentityMatrix(uint32_t M, uint32_t N, float diag)
 {
 	std::vector<float> x(M * N, 0.0f);
@@ -168,6 +244,48 @@ std::vector<float> makeIdentityMatrix(uint32_t M, uint32_t N, float diag)
 		for (uint32_t j = 0; j < N; ++j)
 			if (i == j) x[i * N + j] = diag;
 	return x;
+}
+
+std::vector<float> transposeMatrix(
+	add_cref<std::vector<float>> mat,
+	const std::size_t rows, const std::size_t cols)
+{
+    std::vector<float> result(mat.size());
+
+    for (std::size_t r = 0; r < rows; ++r)
+    {
+        for (std::size_t c = 0; c < cols; ++c)
+        {
+            result.at(c * rows + r) = mat.at(r * cols + c);
+        }
+    }
+
+    return result;
+}
+
+std::vector<float> rearrangeMatrix(
+	add_cref<std::vector<float>> mat,
+	const std::size_t rows, const std::size_t cols,
+	bool matIsColumnMajor)
+{
+	std::vector<float> res(rows * cols);
+	if (matIsColumnMajor)
+	{
+		for (std::size_t c = 0; c < cols; ++c)
+		{
+			for (std::size_t r = 0; r < rows; ++r)
+				res.at(r * cols + c) = mat.at(c * rows + r);
+		}
+	}
+	else
+	{
+		for (std::size_t r = 0; r < rows; ++r)
+		{
+			for (std::size_t c = 0; c < cols; ++c)
+				res.at(c * rows + r) = mat.at(r * cols + c);
+		}
+	}
+	return res;
 }
 
 template<class ElemType> void getTileMatrix(
@@ -178,40 +296,39 @@ template<class ElemType> void getTileMatrix(
 {
 	tile.resize(tile_height * tile_width);
 
-	//for (std::size_t i = 0; i < tile_height; ++i) {        // i = tile row
-	//	const std::size_t global_r = tile_r * tile_height + i;
+	for (std::size_t i = 0; i < tile_height; ++i)
+	{ // i = a row inside the tile
+		const std::size_t global_r = tile_r * tile_height + i;
 
-	//	for (std::size_t j = 0; j < tile_width; ++j) {     // j = tile column
-	//		const std::size_t global_c = tile_c * tile_width + j;
+		for (std::size_t j = 0; j < tile_width; ++j)
+		{ // j = a column inside the tile
+			const std::size_t global_c = tile_c * tile_width + j;
 
-	//		tile[i * tile_width + j] = A[global_r * A_width + global_c];
-	//	}
-	//}
-	for (std::size_t i = 0; i < tile_height; ++i) {        // i = tile row
-		for (std::size_t j = 0; j < tile_width; ++j)       // j = tile column
-			tile[i * tile_width + j] = A[(tile_r + i) * A_width + tile_c + j];
+			// Store from a tile (stride = tile_width) to matrix A (stride = A_width)
+			tile.at(i * tile_width + j) = A.at(global_r * A_width + global_c);
+		}
 	}
 }
 
-template<class ElemType> void setTileMatrix(
+// LD - leading dimension, Z-order/Marton
+// BLAS, LAPACK, Fortran, Matlan, R, Julia
+template <class ElemType> void setTileMatrix(
 	add_ref<std::vector<ElemType>> A, std::size_t A_width,
 	std::size_t tile_r, std::size_t tile_c,
 	std::size_t tile_height, std::size_t tile_width,
 	add_cref<std::vector<ElemType>> tile)
 {
-	//for (std::size_t i = 0; i < tile_height; ++i) {        // i = a row inside the tile
-	//	const std::size_t global_r = tile_r * tile_height + i;
+	for (std::size_t i = 0; i < tile_height; ++i)
+	{ // i = a row inside the tile
+		const std::size_t global_r = tile_r * tile_height + i;
 
-	//	for (std::size_t j = 0; j < tile_width; ++j) {     // j = a column inside the tile
-	//		std::size_t global_c = tile_c * tile_width + j;
+		for (std::size_t j = 0; j < tile_width; ++j)
+		{ // j = a column inside the tile
+			const std::size_t global_c = tile_c * tile_width + j;
 
-	//		// Store from a tile (stride = tile_width) to matrix A (stride = A_width)
-	//		A[global_r * A_width + global_c] = tile[i * tile_width + j];
-	//	}
-	//}
-	for (std::size_t i = 0; i < tile_height; ++i) {        // i = tile row
-		for (std::size_t j = 0; j < tile_width; ++j)       // j = tile column
-			A[(tile_r + i) * A_width + tile_c + j] = tile[i * tile_width + j];
+			// Store from a tile (stride = tile_width) to matrix A (stride = A_width)
+			A.at(global_r * A_width + global_c) = tile.at(i * tile_width + j);
+		}
 	}
 }
 

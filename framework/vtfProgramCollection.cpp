@@ -459,13 +459,14 @@ static std::vector<std::pair<std::string, std::string>> makeCompilerSignature (b
 
 static std::string getCompilerExecutable ()
 {
+    add_cref<GlobalAppFlags> gf = getGlobalAppFlags();
+    if (gf.compilerIndex < 0) {
+        return {};
+    }
 	const auto compilers = makeCompilerSignature(true);
 	ASSERTMSG(data_count(compilers) > 0u,
 		"[ERROR] No GLSL compiler found. Try update environment PATH variable");
-	add_cref<GlobalAppFlags> gf = getGlobalAppFlags();
-	uint32_t compilerIndex = gf.compilerIndex;
-	ASSERTMSG(make_signed(compilerIndex) >= 0,
-		"[ERROR] compilerIndex (", make_signed(compilerIndex), ") must be a positive value");
+    uint32_t compilerIndex = make_unsigned(gf.compilerIndex);
 	if (compilerIndex >= data_count(compilers))
 	{
 		compilerIndex = 0u;
@@ -664,7 +665,7 @@ bool verifyShaderCode (uint32_t shaderIndex, VkShaderStageFlagBits stage,
 			textFile << shaderOriginalCode;
 		}
 	}
-	if (gf.verbose && make_signed(gf.compilerIndex) >= 0)
+    if (gf.verbose && gf.compilerIndex >= 0)
 	{
 		std::string versionLine;
 		auto compilers = makeCompilerSignature(true);
@@ -696,7 +697,7 @@ bool verifyShaderCode (uint32_t shaderIndex, VkShaderStageFlagBits stage,
 		const uint32_t readBin = readFile(binPath, binary);
 		if (gf.verbose)
 		{
-			const std::string compilerExecutable = make_signed(gf.compilerIndex) >= 0 ? getCompilerExecutable() : "built-in-compiler";
+            const std::string compilerExecutable = gf.compilerIndex >= 0 ? getCompilerExecutable() : "built-in-compiler";
 			const std::string compileCmd = isGlsl
 				? makeCompileGlslCommand(stage, codeAndEntryAndIncludes, vulkanVer, spirvVer, enableValidation,
 										compilerExecutable, textPath, binPath)
@@ -724,7 +725,7 @@ bool verifyShaderCode (uint32_t shaderIndex, VkShaderStageFlagBits stage,
 	}
 	else
 	{
-		if (make_signed(gf.compilerIndex) < 0)
+        if (gf.compilerIndex < 0)
 		{
 			std::string tmpShaderCode;
 			if (shaderOriginalCode.empty())

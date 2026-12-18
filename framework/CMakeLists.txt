@@ -118,6 +118,8 @@ set(framework_files
     vtfZRenderPass2.hpp
     vtfStructGenerator.cpp
     vtfStructGenerator.hpp
+    vtfCooperativeMatrixUtils.cpp
+    vtfCooperativeMatrixUtils.hpp
 )
 
 set(framework_libs pdriver driver compiler frameworkrt)

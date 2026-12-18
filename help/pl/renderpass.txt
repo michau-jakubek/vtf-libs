@@ -78,4 +78,4 @@ się odwoływał do istniejącego indeksu i nie będzie tworzył cyklicznych odw
 
 Przykład: TODO
 
-
+EOF

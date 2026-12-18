@@ -7,7 +7,10 @@
 
 #include "vtfVkUtils.hpp"
 
-#define VTF_LIBS_VERSION_COMPLETE VK_MAKE_API_VERSION(0, 1, 1, 1)
+#define VTF_LIBS_VERSION_COMPLETE VK_MAKE_API_VERSION(0, 1, 1, 2)
+
+// 2026-12-08, 1.1.1,  "Add Descriptor Heap"
+// 2026-12-29, 1.1.2,  "Upgrade multi_gemm tests"
 
 constexpr vtf::Version VtfLibsCurrentVersion(
     VK_API_VERSION_MAJOR(VTF_LIBS_VERSION_COMPLETE),

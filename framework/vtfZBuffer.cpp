@@ -36,11 +36,15 @@ static ZBuffer	createBuffer (ZDevice					device,
 
 	if (VkBufferUsageFlags(usage) & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
 	{
-		ASSERTMSG(size <= pdp.limits.maxStorageBufferRange, "Requested buffer size exceeds maxStorageBufferRange device limits");
+        ASSERTMSG(size <= pdp.limits.maxStorageBufferRange,
+                  "Requested buffer size exceeds maxStorageBufferRange device limits: ",
+                  size, " <= ", pdp.limits.maxStorageBufferRange);
 	}
 	if (VkBufferUsageFlags(usage) & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
 	{
-		ASSERTMSG(size <= pdp.limits.maxUniformBufferRange, "Requested buffer size exceeds maxUniformBufferRange device limits");
+        ASSERTMSG(size <= pdp.limits.maxUniformBufferRange,
+                  "Requested buffer size exceeds maxUniformBufferRange device limits: ",
+                  size, " <= ", pdp.limits.maxUniformBufferRange);
 	}
 	ASSERTMSG(size != 0u, "Requested buffer size must not be zero");
 

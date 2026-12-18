@@ -58,6 +58,7 @@ std::string getRealPath (const char* path, bool& status);
 // if status is null or points to false then throw on error, otherwise opening status is returned
 std::string	readFile (const std::string& filename, bool* status = nullptr);
 uint32_t	readFile (add_cref<fs::path> path, add_ref<std::vector<char>> buffer);
+void        streamFile (add_cref<fs::path> path, add_ref<std::ostream> stream);
 std::string captureSystemCommandResult (const char* cmd, bool& status, const char LF = '\0');
 std::vector<uint8_t> base64_decode (add_cref<std::vector<char>> input);
 

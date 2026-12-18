@@ -3,6 +3,7 @@
 
 #include "vtfVkUtils.hpp"
 #include "vtfVector.hpp"
+#include "vtfTemplateUtils.hpp"
 
 #include "glm/glm.hpp"
 #include "glm/gtc/matrix_transform.hpp"
@@ -12,6 +13,7 @@
 #include <initializer_list>
 #include <ostream>
 #include <type_traits>
+#include <vector>
 
 /**
  * @copybrief: https://www.khronos.org/opengl/wiki/Data_Type_(GLSL)
@@ -325,7 +327,45 @@ diffMatrices(
 	add_cref<std::vector<float>> B,
 	uint32_t rowWidth, float eps = 0.125f);
 
+bool sameMatrices(
+	add_cref<std::vector<float>> A,
+	add_cref<std::vector<float>> B,
+	uint32_t rowWidth, float eps = 0.125f);
+
+void loadMatrix(
+	span::span<float> rowMajorMatrix,
+	add_cref<span::span<const float>> sourceData,
+	const std::size_t rows, const std::size_t cols,
+	const std::size_t stride, bool colMajor,
+	const std::size_t sourceOffset = 0);
+
+std::vector<float> loadMatrix(
+	add_cref<span::span<const float>> sourceData,
+	const std::size_t rows, const std::size_t cols,
+	const std::size_t stride, bool colMajor,
+	const std::size_t sourceOffset = 0);
+
+void storeMatrix(
+	span::span<const float> rowMajorMatrix,
+	// assume that data can accomodate at least
+	// destinationOffset + ((colMajor ? cols : rows) * stride)
+	add_ref<span::span<float>> destinationData,
+	const std::size_t rows, const std::size_t cols,
+	const std::size_t stride, bool colMajor,
+	const std::size_t destinationOffset = 0);
+
 std::vector<float> makeIdentityMatrix(uint32_t M, uint32_t N, float diag = 1.0f);
+
+// Implemented for float
+[[nodiscard]] std::vector<float>
+transposeMatrix(add_cref<std::vector<float>> mat,
+	const std::size_t rows, const std::size_t cols);
+
+[[nodiscard]] std::vector<float>
+rearrangeMatrix(
+	add_cref<std::vector<float>> mat,
+	const std::size_t rows, const std::size_t cols,
+	bool matIsColumnMajor);
 
 // Implemented for float, Float16 & double
 template<class ElemType> void getTileMatrix(
@@ -340,7 +380,6 @@ template<class ElemType> void setTileMatrix(
 	std::size_t tile_r, std::size_t tile_c,
 	std::size_t tile_height, std::size_t tile_width,
 	add_cref<std::vector<ElemType>> tile);
-
 
 } // naive_matrix
 

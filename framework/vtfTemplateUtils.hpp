@@ -3,6 +3,8 @@
 
 #include "vtfVector.hpp"
 #include <array>
+#include <ostream>
+#include <string>
 
 namespace vtf
 {
@@ -223,22 +225,64 @@ public:
 		std::enable_if_t<
 			std::is_same_v<std::remove_const_t<Y>, std::remove_const_t<X>>
 			&& std::is_const_v<X> && !std::is_const_v<Y>, int> = 13>
-
 	span(const span<Y>& other)
 		: ptr(other.ptr), start(other.start), count(other.count) {}
 	span(pointer p, uint32_t s, std::size_t n)
 		: ptr(p), start(s), count(n) {}
-	reference operator[](std::size_t index) const {
+	reference at(std::size_t index) const {
 		ASSERTMSG(ptr != nullptr && index < count,
 			"span::reference span(count=", count, ")::operator[index=", index, "]");
 		return ptr[index]; }
+	reference operator[](std::size_t index) const {
+		return at(index);
+	}
 	std::size_t size() const { return count; }
 	pointer data() const { return ptr; }
     bool empty() const { return count == 0; }
+
+	pointer begin() { return ptr; }
+	pointer end() { return ptr + count; }
+
+	template<class Y = X,
+		std::enable_if_t<
+			std::is_same_v<Y, X> && !std::is_const_v<Y>, int> = 17>
+	void fill(const X& val) {
+		for (std::size_t i = 0; i < count; ++i)	ptr[i] = val;
+	}
+
+	add_ref<std::ostream> write(add_ref<std::ostream> str,
+		add_cref<std::string> sep, std::size_t len = INVALID_SIZE_T) const {
+		for (std::size_t i = 0; i < count && i < len; ++i) {
+			if (i) str << sep;
+			str << at(i);
+		}
+		return str;
+	}
 };
 
 inline void _normalize_span_max(size_t start, size_t size, add_ref<size_t> value) {
 	if (span_max == value && start < size) value = size - start;
+}
+
+template<class Span> struct printer;
+template<class X>
+struct printer<span<X>>
+{
+	span<X> m_sp;
+	std::string m_sep;
+	std::size_t m_len;
+	printer(add_cref<span<X>> sp,
+		add_cref<std::string> sep = {}, std::size_t len = INVALID_SIZE_T)
+		: m_sp(sp), m_sep(sep), m_len(len) { }
+};
+// CTAD — Class Template Argument Deduction
+// ADL — Argument-Dependent Lookup, Koenig Lookup
+template<class X> printer(const span<X>&,
+						  const std::string& = {},
+						  std::size_t = INVALID_SIZE_T) -> printer<span<X>>;
+template<class X> inline add_ref<std::ostream>
+operator<<(add_ref<std::ostream> str, const printer<span<X>>& psp) {
+	return psp.m_sp.write(str, psp.m_sep, psp.m_len);
 }
 
 template<template<class, class...> class Y, class X, class... Z>
